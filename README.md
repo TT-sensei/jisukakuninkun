@@ -30,8 +30,10 @@ js/data.js は教科・行・週案データの定義です。
 js/state.js は自動保存と週の状態管理です。
 js/render.js は週案と集計表示を担当します。
 js/editor.js はセル編集と表示設定を担当します。
+js/timetable.js は時間割登録（曜日×時限）を担当します。
 js/file.js はJSON書き出し・読み込みを担当します。
 js/share.js は共有URLの生成・読み込みを担当します。
+js/drive.js はGoogle Drive保管用フォルダのURL設定を担当します。
 js/app.js は起動と全体イベントを担当します。
 
 外部APIやバックエンドを使わない静的Webアプリとして構成しています。画面のトーンはEDU-KITのeditorial系設計と既存のedu-effectsの考え方を参考に、管理画面として落ち着きがありつつ、紙面らしい温度感を持たせています。
