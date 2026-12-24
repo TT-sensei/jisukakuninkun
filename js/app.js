@@ -128,10 +128,6 @@ function bindAppEvents() {
     window.print();
   });
 
-  document.getElementById("importButton").addEventListener("click", function() {
-    document.getElementById("importInput").click();
-  });
-
   const closeShare = document.getElementById("shareClose");
   if (closeShare) closeShare.addEventListener("click", function() {
     document.getElementById("shareModal").classList.add("hidden");
@@ -143,6 +139,8 @@ function bindAppEvents() {
     if (event.key === "Escape") {
       const modal = document.getElementById("shareModal");
       if (modal) modal.classList.add("hidden");
+      const aiDiff = document.getElementById("aiDiffModal");
+      if (aiDiff) aiDiff.classList.add("hidden");
       closeSettingsModal();
       closeAnnualModal();
     }
@@ -161,8 +159,8 @@ function exposeRecoveryCopyIfAvailable() {
   if (!recoveryData) return;
 
   const actions = document.querySelector(".header-actions");
-  const importButton = document.getElementById("importButton");
-  if (!actions || !importButton || document.getElementById("recoveryExportButton")) return;
+  const shareButton = document.getElementById("shareButton");
+  if (!actions || document.getElementById("recoveryExportButton")) return;
 
   const button = document.createElement("button");
   button.id = "recoveryExportButton";
@@ -189,8 +187,9 @@ function exposeRecoveryCopyIfAvailable() {
     downloadText("週案_復旧用データ_" + date + ".json", raw, "application/json;charset=utf-8");
     setSaveStatus("復旧用データを書き出しました");
   });
-  const importGroup = importButton.parentElement || actions;
-  importGroup.insertBefore(button, importButton);
+  const shareGroup = shareButton && shareButton.parentElement ? shareButton.parentElement : actions;
+  if (shareButton) shareGroup.insertBefore(button, shareButton);
+  else shareGroup.appendChild(button);
 }
 
 function startApp() {

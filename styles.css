@@ -324,7 +324,8 @@ button { cursor: pointer; }
 
 .weekly-table th,
 .weekly-table td {
-  border: 1px solid var(--line-strong);
+  /* 1pxだと印刷倍率によっては罫線が消えて見えることがあるため2pxにする */
+  border: 2px solid var(--line-strong);
   padding: 0;
 }
 
@@ -341,8 +342,17 @@ button { cursor: pointer; }
 .date-head {
   position: relative;
   z-index: 5;
-  height: 60px;
+  height: 38px;
   background: #f8f5f1;
+}
+
+.date-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 1px;
+  white-space: nowrap;
+  line-height: 1.1;
 }
 
 .date-number {
@@ -353,8 +363,7 @@ button { cursor: pointer; }
 
 .date-week {
   color: var(--muted);
-  font-size: 11px;
-  margin-top: 3px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1931,7 +1940,7 @@ button { cursor: pointer; }
   }
 
   .date-head {
-    height: 15mm;
+    height: 9mm;
   }
 
   .date-number {
@@ -1939,8 +1948,7 @@ button { cursor: pointer; }
   }
 
   .date-week {
-    margin-top: 1px;
-    font-size: 8pt;
+    font-size: 9pt;
   }
 
   .row-lesson .plan-cell {
@@ -2659,7 +2667,7 @@ body.share-view .absence-label {
 
 
   .print-sheet .date-head {
-    height: calc(14mm * var(--print-scale, 1));
+    height: calc(9mm * var(--print-scale, 1));
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -2669,7 +2677,7 @@ body.share-view .absence-label {
   }
 
   .date-week {
-    font-size: calc(8pt * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
   }
 
   .print-sheet .corner-head,
@@ -2784,7 +2792,7 @@ body.share-view .absence-label {
   }
 
   html[data-orientation="landscape"] .print-sheet .date-head {
-    height: calc(11mm * var(--print-scale, 1));
+    height: calc(8mm * var(--print-scale, 1));
   }
 
   html[data-orientation="landscape"] .print-sheet .row-text .plan-cell {
@@ -3451,5 +3459,352 @@ body.share-view #planPreview .print-lesson {
 @media (max-width: 700px) {
   .dashboard-ai-actions {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 時数カード・欠課/振替・日課種別（2026-12-24 改善第1段階） ---------- */
+.hours-definition {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 8px;
+  background: #f7f9fb;
+  color: var(--muted, #5b6672);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.hours-card-list {
+  display: grid;
+  gap: 10px;
+}
+.hours-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 10px;
+  background: #ffffff;
+}
+.hours-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hours-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 850;
+}
+.hours-card-name i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+.hours-card-total {
+  font-size: 20px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.hours-card-total small {
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--muted, #5b6672);
+}
+.hours-card-sub {
+  margin-top: 2px;
+  color: var(--muted, #5b6672);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.hours-track {
+  display: flex;
+  height: 9px;
+  margin-top: 8px;
+  border-radius: 6px;
+  background: #ece9e5;
+  overflow: hidden;
+}
+.hours-track-done {
+  display: block;
+  height: 100%;
+}
+.hours-track-planned {
+  display: block;
+  height: 100%;
+  opacity: .32;
+}
+.hours-track-legend {
+  display: flex;
+  gap: 12px;
+  margin-top: 3px;
+  color: var(--muted, #5b6672);
+  font-size: 10px;
+}
+.hours-remaining {
+  display: grid;
+  gap: 2px;
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.term-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.term-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 999px;
+  background: #fbfcfc;
+  font-size: 11px;
+}
+.term-chip strong {
+  font-size: 13px;
+}
+.term-chip small {
+  color: var(--muted, #5b6672);
+  font-size: 9px;
+  font-weight: 750;
+}
+.term-chip.current {
+  border-color: #7a8b99;
+  border-width: 2px;
+  background: #eef3f6;
+  font-weight: 850;
+}
+.hours-pace {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line, #d8dde2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.pace-judgement {
+  font-size: 12px;
+  font-weight: 900;
+}
+.counted-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  grid-column: 1 / -1;
+  font-size: 10px;
+  color: var(--muted, #5b6672);
+  white-space: nowrap;
+}
+.initial-hours-settings {
+  margin-top: 8px;
+}
+.absence-reason {
+  padding: 2px 5px 5px;
+  color: #6b747b;
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.transfer-badge {
+  padding: 2px 4px;
+  border-bottom: 1px dashed #b8c0c5;
+  background: #f4f6f7;
+  color: #4c565e;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+.print-transfer {
+  padding: 1px 4px;
+  background: #ffffff;
+  color: #4c565e;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+.day-type-badge {
+  display: inline-block;
+  margin: 2px 3px;
+  padding: 2px 8px;
+  border: 1px solid #c9a24d;
+  border-radius: 999px;
+  background: #fdf6e0;
+  color: #6d5510;
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1.35;
+}
+.day-type-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.day-type-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 750;
+}
+.day-type-row input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 6px;
+  font-size: 12px;
+}
+@media print {
+  .absence-reason,
+  .transfer-badge {
+    display: none !important;
+  }
+  .print-transfer {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+  .day-type-badge {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+body.share-view .absence-reason,
+body.share-view .transfer-badge {
+  display: none !important;
+}
+
+.absence-cell .absence-label {
+  height: auto;
+}
+.absence-cell .absence-reason {
+  padding-top: 4px;
+}
+.transfer-badge {
+  padding: 3px 4px;
+  font-size: 10.5px;
+}
+
+/* 年間単元計画の取り込み（2026-12-24 改善第2段階） ------------------ */
+.hours-annual-units {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line, #d8dde2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.annual-units-list-wrap {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #d8dde2);
+}
+.annual-units-list-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 850;
+}
+.annual-units-subject {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 10px;
+  background: #ffffff;
+}
+.annual-units-subject-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.annual-units-subject-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 850;
+}
+.annual-units-subject-name i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+.annual-units-subject-name small {
+  color: var(--muted, #5b6672);
+  font-size: 10px;
+  font-weight: 750;
+}
+.annual-units-hours {
+  margin: 4px 0 0;
+  color: var(--muted, #5b6672);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.annual-unit-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.annual-unit-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 8px;
+  background: #fbfcfc;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.annual-unit-item.current {
+  border-color: #7a8b99;
+  border-width: 2px;
+  background: #eef3f6;
+}
+.annual-unit-month {
+  font-weight: 850;
+  white-space: nowrap;
+}
+.annual-unit-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.annual-unit-name small {
+  color: var(--muted, #5b6672);
+  font-size: 10px;
+}
+.annual-unit-relation {
+  color: var(--muted, #5b6672);
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.annual-unit-item.current .annual-unit-relation {
+  color: var(--ink, #26313a);
+  font-weight: 900;
+}
+.annual-unit-delete {
+  padding: 3px 8px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .annual-unit-item {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+  }
+  .annual-unit-relation {
+    display: none;
   }
 }

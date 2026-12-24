@@ -12,10 +12,16 @@ function downloadText(filename, text, type) {
 }
 
 function exportWeeklyPlan() {
+  // 最終書き出し日時を記録してから書き出す（控えの中にも残る）。
+  WEEKLY_STATE.state.settings.lastExportedAt = new Date().toISOString();
+  WEEKLY_STATE.queueSave();
   const data = JSON.stringify(WEEKLY_STATE.state, null, 2);
   const date = WEEKLY_STATE.state.meta.weekStart.replaceAll("-", "");
   downloadText("週案_" + date + ".json", data, "application/json;charset=utf-8");
   setSaveStatus("書き出しました");
+  if (window.WEEKLY_EDITOR && WEEKLY_EDITOR.renderAllWithSelection) {
+    WEEKLY_EDITOR.renderAllWithSelection();
+  }
 }
 
 function isPlainObject(value) {
@@ -97,8 +103,7 @@ function bindFileEvents() {
     });
   }
 
-  const exportButton = document.getElementById("exportButton");
-  if (exportButton) exportButton.addEventListener("click", exportWeeklyPlan);
+  // JSON保存・読み込みは「保存・設定」タブに一本化した（ヘッダーには置かない）。
 }
 
 window.WEEKLY_FILE = {

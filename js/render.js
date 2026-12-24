@@ -36,29 +36,65 @@ function formatWeekDateRange(state) {
 // 印刷レイアウトの高さ見積もり（mm）。styles.css の印刷用行高と対応させる。
 // 1枚に収めるための自動縮小率（--print-scale）を決めるために使う。
 const PRINT_LAYOUT_MM = {
-  portrait: { heading: 18, dateHead: 14, event: 9, text: 7, lesson: 18, items: 15, time: 8, notice: 43, padding: 10, pageHeight: 297 },
-  landscape: { heading: 18, dateHead: 11, event: 7, text: 5.5, lesson: 12.5, items: 11, time: 6.5, notice: 34, padding: 12, pageHeight: 210 }
+  portrait: { heading: 18, dateHead: 9, event: 9, text: 7, lesson: 18, items: 15, time: 8, notice: 43, padding: 10, pageHeight: 297 },
+  landscape: { heading: 18, dateHead: 8, event: 7, text: 5.5, lesson: 12.5, items: 11, time: 6.5, notice: 34, padding: 12, pageHeight: 210 }
 };
 
 function estimatePrintHeightMm(state) {
-  const layout = PRINT_LAYOUT_MM[state.settings.printOrientation === "landscape" ? "landscape" : "portrait"];
-  const heading = layout.heading;
-  let height = heading + layout.dateHead + layout.padding;
+  const landscape = state.settings.printOrientation === "landscape";
+  const layout = PRINT_LAYOUT_MM[landscape ? "landscape" : "portrait"];
+  let height = layout.heading + layout.dateHead + layout.padding;
+  const dates = WEEKLY_PLAN.getWeekDatesFromState(state);
+  // 1マスの横幅で折り返す行数を見込む。長い単元名・行事名・持ち物でも
+  // 高さ見積もりが実物から大きくずれないようにする。
+  const charsPerLine = Math.max(6, Math.floor((landscape ? 68 : 48) / Math.max(1, dates.length)));
+  const lineMm = landscape ? 4.2 : 4.6;
+  function wrappedLines(text) {
+    return String(text || "").split("\n").reduce(function(sum, line) {
+      return sum + Math.max(1, Math.ceil(line.length / charsPerLine));
+    }, 0);
+  }
   WEEKLY_PLAN.getVisibleRows(state).forEach(function(row) {
-    if (row.type === "lesson") height += layout.lesson;
-    else if (row.id === "event") height += layout.event;
-    else if (row.id === "items") height += layout.items;
-    else if (row.type === "time") height += layout.time;
-    else height += layout.text;
+    let base;
+    if (row.type === "lesson") base = layout.lesson;
+    else if (row.id === "event") base = layout.event;
+    else if (row.id === "items") base = layout.items;
+    else if (row.type === "time") base = layout.time;
+    else base = layout.text;
+    let extra = 0;
+    dates.forEach(function(date) {
+      const dateKey = WEEKLY_PLAN.toISODate(date);
+      if (WEEKLY_PLAN.getAnnualHolidayForDate(state, dateKey)) return;
+      const cell = WEEKLY_PLAN.getCell(state, dateKey, row.id);
+      let lines = 1;
+      if (row.type === "lesson") {
+        // 教科の帯1行＋単元名の折り返し
+        lines = 1 + (cell.absent ? 0 : wrappedLines(cell.unit || ""));
+        extra = Math.max(extra, Math.max(0, lines - 3) * lineMm);
+      } else if (row.type === "text") {
+        const annualText = row.id === "event"
+          ? WEEKLY_PLAN.getAnnualEntriesForDate(state, dateKey)
+              .filter(function(entry) { return entry.kind === "event"; })
+              .map(function(entry) { return entry.name; }).join("\n")
+          : "";
+        const dayType = row.id === "event" ? WEEKLY_PLAN.getDayType(state, dateKey) : "";
+        const text = [dayType, annualText, cell.text || ""].filter(Boolean).join("\n");
+        lines = text ? wrappedLines(text) : 1;
+        const baseLines = row.id === "items" ? 3 : row.id === "event" ? 2 : 1;
+        extra = Math.max(extra, Math.max(0, lines - baseLines) * lineMm);
+      }
+    });
+    // 極端に長い内容で見積もりが暴れないよう、1行あたりの追加は上限を設ける。
+    height += base + Math.min(extra, layout.lesson);
   });
   if (state.settings.visible.notice !== false) {
     // お知らせ本文が長い場合は行数ぶんの高さを見込む（1行 約4.9mm）。
     const noticeText = WEEKLY_PLAN.getWeekNotice(state);
-    const charsPerLine = state.settings.printOrientation === "landscape" ? 78 : 52;
+    const noticeCharsPerLine = landscape ? 72 : 48;
     const lines = noticeText.split("\n").reduce(function(sum, line) {
-      return sum + Math.max(1, Math.ceil(line.length / charsPerLine));
+      return sum + Math.max(1, Math.ceil(line.length / noticeCharsPerLine));
     }, 0);
-    height += Math.max(layout.notice, 21 + lines * 4.9);
+    height += Math.max(layout.notice, 21 + lines * 5.1);
   }
   return height;
 }
@@ -69,9 +105,10 @@ function printScaleForState(state) {
   const marginMm = state.settings.printMargin === "narrow" ? 4 : 7;
   const printable = layout.pageHeight - marginMm * 2;
   const fit = printable / estimatePrintHeightMm(state);
-  // 収まらない場合は自動で縮小する。下限を下回る場合は無理に潰さず、
+  // 収まらない場合は自動で縮小するが、文字が極端に小さくならないよう
+  // 下限を設ける。下限でも収まらない場合は無理に潰さず、行の境目で
   // 2枚目へ流れる（内容は切らない）ことを許容する。
-  return Math.max(0.72, Math.min(desired, fit));
+  return Math.max(0.78, Math.min(desired, fit));
 }
 
 
@@ -108,22 +145,38 @@ function subjectBandLabel(subjectId) {
 }
 
 
-function collectUnitSuggestions(state) {
-  const values = new Set();
-  Object.keys(state.cells || {}).forEach(function(dateKey) {
-    const day = state.cells[dateKey] || {};
-    for (let period = 1; period <= 8; period += 1) {
-      const cell = day["p" + period];
-      if (cell && !cell.absent && String(cell.unit || "").trim()) values.add(String(cell.unit).trim());
-    }
-  });
-  return Array.from(values).sort(function(a, b) { return a.localeCompare(b, "ja"); });
+// 単元名候補。年間単元が取り込まれていれば、表示中の週の月（前後の月も含む）に
+// 合う単元を先頭に出し、過去の入力はその後ろに続ける。
+// datalistは入力欄ごとに切り替えられるため、教科ごとの候補も用意する。
+function collectUnitSuggestions(state, subjectId) {
+  return WEEKLY_PLAN.unitSuggestionsFor(state, subjectId || "");
+}
+
+function unitSuggestionListId(subjectId) {
+  return subjectId ? "unitSuggestions-" + subjectId : "unitSuggestions";
 }
 
 function renderUnitSuggestionList(state) {
-  return '<datalist id="unitSuggestions">' + collectUnitSuggestions(state).map(function(value) {
+  const shared = '<datalist id="unitSuggestions">' + collectUnitSuggestions(state).map(function(value) {
     return '<option value="' + escapeHTML(value) + '"></option>';
   }).join("") + '</datalist>';
+  const perSubject = WEEKLY_PLAN.SUBJECTS.map(function(subject) {
+    return '<datalist id="' + escapeHTML(unitSuggestionListId(subject.id)) + '">' +
+      collectUnitSuggestions(state, subject.id).map(function(value) {
+        return '<option value="' + escapeHTML(value) + '"></option>';
+      }).join("") + '</datalist>';
+  }).join("");
+  return shared + perSubject;
+}
+
+function unitInputPlaceholder(state, subjectId) {
+  const annual = state.annualUnits || {};
+  const hasAnnual = subjectId
+    ? (annual[subjectId] || []).length > 0
+    : Object.keys(annual).length > 0;
+  return hasAnnual
+    ? "単元名（年間単元から候補）"
+    : "単元名（過去の入力から候補）";
 }
 
 function renderLessonCell(state, dateKey, row) {
@@ -132,6 +185,7 @@ function renderLessonCell(state, dateKey, row) {
   const subject = WEEKLY_PLAN.getSubject(cell.subject);
   const subjectOptions = '<option value="">教科</option>' +
     '<option value="__absent__"' + (cell.absent ? " selected" : "") + '>欠課</option>' +
+    '<option value="__transfer__">振替にする</option>' +
     WEEKLY_PLAN.SUBJECTS.map(function(item) {
       return '<option value="' + escapeHTML(item.id) + '"' +
         (cell.subject === item.id ? " selected" : "") + ">" +
@@ -139,9 +193,11 @@ function renderLessonCell(state, dateKey, row) {
     }).join("");
 
   if (holiday || cell.absent) {
+    const statusLabel = WEEKLY_PLAN.lessonStatusLabel(cell) || "欠課";
     const absenceLabel = cell.absent && !holiday
-      ? '<div class="absence-label">欠課</div>' +
-        '<div class="print-lesson"><div class="print-subject"><span class="subject-name absence-name">欠課</span></div><div class="print-unit"></div></div>'
+      ? '<div class="absence-label">' + escapeHTML(statusLabel) + '</div>' +
+        (cell.note ? '<div class="absence-reason">' + escapeHTML(cell.note) + '</div>' : '') +
+        '<div class="print-lesson"><div class="print-subject"><span class="subject-name absence-name">' + escapeHTML(statusLabel) + '</span></div><div class="print-unit"></div></div>'
       : '<div class="print-lesson"><div class="print-subject"></div><div class="print-unit"></div></div>';
     return '<td class="plan-cell lesson-cell ' + (holiday ? "holiday-day " : "") + (cell.absent ? "absence-cell " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
       '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '" style="--subject-color:' +
@@ -150,18 +206,22 @@ function renderLessonCell(state, dateKey, row) {
       '</td>';
   }
 
-  return '<td class="plan-cell lesson-cell ' + (cell.subject ? "has-subject " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
+  const transferLabel = cell.status === "transfer" ? WEEKLY_PLAN.lessonStatusLabel(cell) : "";
+  return '<td class="plan-cell lesson-cell ' + (cell.subject ? "has-subject " : "") + (cell.status === "transfer" ? "transfer-cell " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
     '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '" style="--subject-color:' +
     escapeHTML(subject ? subject.color : "#b8c0c5") + '">' +
+      (transferLabel ? '<div class="transfer-badge">' + escapeHTML(transferLabel) + '</div>' : '') +
       '<div class="inline-lesson">' +
         '<select class="inline-edit inline-subject" data-cell-field="subject" aria-label="教科">' +
           subjectOptions +
         '</select>' +
         '<input class="inline-edit inline-unit" data-cell-field="unit" type="text" value="' + escapeHTML(cell.unit || "") +
-          '" placeholder="単元名（過去の入力から候補）" aria-label="単元名" list="unitSuggestions">' +
+          '" placeholder="' + escapeHTML(unitInputPlaceholder(state, cell.subject)) + '" aria-label="単元名" list="' +
+          escapeHTML(unitSuggestionListId(cell.subject)) + '">' +
       '</div>' +
       '<div class="print-lesson">' +
         '<div class="print-subject">' + subjectBandLabel(cell.subject) + '</div>' +
+        (transferLabel ? '<div class="print-transfer">' + escapeHTML(transferLabel) + '</div>' : '<div class="print-transfer" hidden></div>') +
         '<div class="print-unit">' + escapeHTML(cell.unit || "") + '</div>' +
       '</div>' +
     '</td>';
@@ -171,15 +231,17 @@ function renderTextCell(state, dateKey, row, options) {
   const cell = WEEKLY_PLAN.getCell(state, dateKey, row.id);
   const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(state, dateKey);
   const annualEntries = row.id === "event" ? WEEKLY_PLAN.getAnnualEntriesForDate(state, dateKey) : [];
-  const annualEventText = annualEntries.map(function(entry) { return entry.name; }).join("\n");
+  const annualEventText = annualEntries.filter(function(entry) { return entry.kind === "event"; })
+    .map(function(entry) { return entry.name; }).join("\n");
+  const dayType = row.id === "event" ? WEEKLY_PLAN.getDayType(state, dateKey) : "";
   const manualText = cell.text || "";
-  const displayText = [annualEventText, manualText].filter(Boolean).join("\n");
+  const displayText = [dayType, annualEventText, manualText].filter(Boolean).join("\n");
 
   if (holiday) {
     // 休日名は結合セル（renderWeekTable）の大きな文字で表示する。
     // 授業行が無い構成では結合できないため、行事予定のセルに名前を出す。
     const holidayText = row.id === "event"
-      ? [annualEntries.filter(function(entry) { return entry.kind !== "holiday"; }).map(function(entry) { return entry.name; }).join("\n"), manualText].filter(Boolean).join("\n")
+      ? [annualEntries.filter(function(entry) { return entry.kind === "event"; }).map(function(entry) { return entry.name; }).join("\n"), manualText].filter(Boolean).join("\n")
       : "";
     const holidayBand = row.id === "event" && !(options && options.holidayMerged)
       ? '<div class="holiday-inline-label">' + escapeHTML(holiday.name) + '</div>'
@@ -194,10 +256,11 @@ function renderTextCell(state, dateKey, row, options) {
 
   return '<td class="plan-cell text-cell ' + (displayText ? "has-content" : "is-empty") +
     '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '">' +
-      (annualEventText ? '<div class="annual-derived">年間予定：' + escapeHTML(annualEventText).replaceAll("\n", "<br>") + '</div>' : '') +
+      (dayType ? '<div class="day-type-badge">' + escapeHTML(dayType) + '</div>' : '') +
+      (annualEventText ? '<div class="annual-derived"><span class="annual-derived-mark">年間</span>' + escapeHTML(annualEventText).replaceAll("\n", "<br>") + '</div>' : '') +
       '<input class="inline-edit inline-text" data-cell-field="text" type="text" value="' + escapeHTML(manualText) +
         '" placeholder="' + (annualEventText ? "今週の行事を追加" : "クリックして入力") + '" aria-label="' + escapeHTML(row.defaultLabel) + '">' +
-      '<div class="print-text">' + (displayText ? escapeHTML(displayText).replaceAll("\n", "<br>") : "") + '</div>' +
+      '<div class="print-text">' + ([dayType, annualEventText, manualText].filter(Boolean).join("\n") ? escapeHTML([dayType, annualEventText, manualText].filter(Boolean).join("\n")).replaceAll("\n", "<br>") : "") + '</div>' +
     '</td>';
 }
 
@@ -224,14 +287,21 @@ function updatePrintLessonView(cellEl, cell) {
   const subject = WEEKLY_PLAN.getSubject(cell.subject);
   cellEl.style.setProperty("--subject-color", subject ? subject.color : "#b8c0c5");
   cellEl.classList.toggle("absence-cell", !!cell.absent);
+  cellEl.classList.toggle("transfer-cell", cell.status === "transfer");
   const subjectEl = cellEl.querySelector(".print-subject");
   const unitEl = cellEl.querySelector(".print-unit");
+  const transferEl = cellEl.querySelector(".print-transfer");
   if (subjectEl) {
     subjectEl.innerHTML = cell.absent
-      ? '<span class="subject-name absence-name">欠課</span>'
+      ? '<span class="subject-name absence-name">' + escapeHTML(WEEKLY_PLAN.lessonStatusLabel(cell) || "欠課") + '</span>'
       : subjectBandLabel(cell.subject);
   }
-  if (unitEl) unitEl.textContent = cell.unit || "";
+  if (transferEl) {
+    const label = cell.status === "transfer" ? WEEKLY_PLAN.lessonStatusLabel(cell) : "";
+    transferEl.textContent = label;
+    transferEl.hidden = !label;
+  }
+  if (unitEl) unitEl.textContent = cell.absent ? "" : (cell.unit || "");
   cellEl.classList.toggle("has-subject", !!cell.subject && !cell.absent);
   cellEl.classList.toggle("has-content", !!(cell.subject || cell.unit || cell.note) && !cell.absent);
   cellEl.classList.toggle("is-empty", !(cell.subject || cell.unit || cell.note) || !!cell.absent);
@@ -244,12 +314,13 @@ function updatePrintTextView(cellEl, text) {
   const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, dateKey);
   const derived = rowId === "event"
     ? WEEKLY_PLAN.getAnnualEntriesForDate(WEEKLY_STATE.state, dateKey)
-        .filter(function(entry) { return entry.kind !== "holiday"; })
+        .filter(function(entry) { return entry.kind === "event"; })
         .map(function(entry) { return entry.name; })
         .join("\n")
     : "";
+  const dayType = rowId === "event" ? WEEKLY_PLAN.getDayType(WEEKLY_STATE.state, dateKey) : "";
   const displayText = rowId === "event"
-    ? [derived, text].filter(Boolean).join("\n")
+    ? [dayType, derived, text].filter(Boolean).join("\n")
     : (text || "");
   const out = cellEl.querySelector(".print-text");
   if (out) out.innerHTML = displayText ? escapeHTML(displayText).replaceAll("\n", "<br>") : "";
@@ -274,7 +345,8 @@ function renderWeekTable(state) {
     const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(state, key);
     const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
     return '<th class="date-head ' + (holiday ? "holiday-day holiday-date-head" : "") + '">' +
-      '<div class="date-number">' + date.getDate() + '</div><div class="date-week">' + weekdays[date.getDay()] + "</div>" +
+      '<div class="date-line"><span class="date-number">' + date.getDate() + '日</span>' +
+      '<span class="date-week">（' + weekdays[date.getDay()] + "）</span></div>" +
       '</th>';
   }).join("");
 
@@ -295,7 +367,7 @@ function renderWeekTable(state) {
         const manualEvent = WEEKLY_PLAN.getCell(state, key, "event");
         const extraText = [
           WEEKLY_PLAN.getAnnualEntriesForDate(state, key)
-            .filter(function(entry) { return entry.kind !== "holiday"; })
+            .filter(function(entry) { return entry.kind === "event"; })
             .map(function(entry) { return entry.name; }).join("\n"),
           manualEvent && manualEvent.text ? manualEvent.text : ""
         ].filter(Boolean).join("\n");
@@ -309,8 +381,11 @@ function renderWeekTable(state) {
       if (row.type === "time") return renderTimeCell(state, key, row);
       return renderTextCell(state, key, row, { holidayMerged: lastLessonIndex >= 0 });
     }).join("");
+    const rowLabelHTML = row.id === "event" && rowLabel === "行事予定"
+      ? "行事<br>予定"
+      : escapeHTML(rowLabel);
     return '<tr class="plan-row row-' + row.type + ' row-' + row.id + '" data-row-id="' + row.id + '">' +
-      '<th class="row-label">' + escapeHTML(rowLabel) + "</th>" + cells + "</tr>";
+      '<th class="row-label">' + rowLabelHTML + "</th>" + cells + "</tr>";
   }).join("");
 
   return '<table class="weekly-table"><thead><tr class="head-row">' +
@@ -319,60 +394,182 @@ function renderWeekTable(state) {
 }
 
 function calculateSubjectCounts(state) {
-  const counts = {};
-  const dates = WEEKLY_PLAN.getWeekDatesFromState(state);
-  for (const date of dates) {
-    const key = WEEKLY_PLAN.toISODate(date);
-    for (let period = 1; period <= state.settings.periodCount; period += 1) {
-      const rowId = "p" + period;
-      if (state.settings.visible[rowId] === false) continue;
-      if (WEEKLY_PLAN.getAnnualHolidayForDate(state, key)) continue;
-      const cell = WEEKLY_PLAN.getCell(state, key, rowId);
-      if (!cell || !cell.subject || cell.absent) continue;
-      counts[cell.subject] = (counts[cell.subject] || 0) + 1;
-    }
-  }
-  return counts;
+  return WEEKLY_PLAN.countLessonsInWeek(state);
 }
 
 function calculateSubjectCountsForRange(state, startDate, endDate) {
-  const counts = {};
-  if (!WEEKLY_PLAN.isValidISODate(startDate) || !WEEKLY_PLAN.isValidISODate(endDate) || startDate > endDate) return counts;
-  const visibleWeekdays = new Set(state.settings.weekdays || [1, 2, 3, 4, 5]);
-  Object.keys(state.cells || {}).sort().forEach(function(dateKey) {
-    if (!WEEKLY_PLAN.isValidISODate(dateKey) || dateKey < startDate || dateKey > endDate) return;
-    const date = WEEKLY_PLAN.fromISODate(dateKey);
-    if (!visibleWeekdays.has(date.getDay())) return;
-    if (WEEKLY_PLAN.getAnnualHolidayForDate(state, dateKey)) return;
-    for (let period = 1; period <= state.settings.periodCount; period += 1) {
-      const rowId = "p" + period;
-      if (state.settings.visible[rowId] === false) continue;
-      const cell = WEEKLY_PLAN.getCell(state, dateKey, rowId);
-      if (!cell || !cell.subject || cell.absent) continue;
-      counts[cell.subject] = (counts[cell.subject] || 0) + 1;
-    }
+  return WEEKLY_PLAN.countLessonsInRange(state, startDate, endDate);
+}
+
+function formatPaceNumber(value) {
+  if (value === null || value === undefined) return "—";
+  return (Math.round(value * 10) / 10).toString();
+}
+
+// 時数タブの教科カード。実施（表示中の週より前＋期首累計）と
+// 予定（表示中の週以降）を分け、学期別・残り・ペースを1枚で読める形にする。
+function renderHoursCards(state) {
+  const summary = WEEKLY_PLAN.summarizeAnnualHours(state);
+  const config = summary.config;
+  const remainingWeeks = WEEKLY_PLAN.remainingSchoolWeeks(state);
+  const weeklyCounts = WEEKLY_PLAN.timetableWeeklyCounts(state);
+  const targets = state.settings.annualHours || {};
+  const annualUnitsBySubject = {};
+  WEEKLY_PLAN.summarizeAnnualUnits(state).forEach(function(entry) {
+    annualUnitsBySubject[entry.subject] = entry;
   });
-  return counts;
+  const subjects = WEEKLY_PLAN.SUBJECTS.filter(function(subject) {
+    if (!WEEKLY_PLAN.isCountedSubject(state, subject.id)) return false;
+    const entry = summary.bySubject[subject.id];
+    return Object.prototype.hasOwnProperty.call(targets, subject.id) ||
+      entry.done > 0 || entry.planned > 0 || entry.initial > 0 ||
+      !!annualUnitsBySubject[subject.id];
+  });
+  const excluded = WEEKLY_PLAN.SUBJECTS.filter(function(subject) {
+    return !WEEKLY_PLAN.isCountedSubject(state, subject.id);
+  }).map(function(subject) { return subject.label; });
+
+  const definition =
+    '<p class="hours-definition">集計の定義：表示中の週より前の週は「実施」、表示中の週と将来の週は「予定」として数えます。' +
+    '欠課・祝日・休業・非表示の曜日や時間目・集計対象外の教科は数えません。振替は実施する教科で数えます。' +
+    (summary.cutoff
+      ? '期首累計は' + escapeHTML(summary.cutoff) + 'までの実施分として加え、その日以前のコマは二重計上を避けるため集計しません。'
+      : (Object.values(state.settings.initialHours || {}).some(function(value) { return Number(value) > 0; })
+        ? '期首累計が入力されていますが基準日が未設定のため、コマの除外はしていません。二重計上を避けるには「週案の設定」で基準日も入力してください。'
+        : '期首累計（年度途中から使い始めた場合の既実施時数）は「週案の設定」で登録できます。')) +
+    '</p>';
+
+  if (!subjects.length) {
+    return definition +
+      '<p class="dashboard-settings-note">年間標準時数は未設定です。「週案の設定」から学校・学年の標準時数を登録すると、年度累計と残りの目安を確認できます。</p>' +
+      (excluded.length ? '<p class="dashboard-settings-note">集計対象外：' + escapeHTML(excluded.join("・")) + '（設定で変更できます）</p>' : '');
+  }
+
+  const cards = subjects.map(function(subject) {
+    const entry = summary.bySubject[subject.id];
+    const hasTarget = Object.prototype.hasOwnProperty.call(targets, subject.id);
+    const target = hasTarget ? targets[subject.id] : null;
+    const pace = WEEKLY_PLAN.paceForSubject(state, summary, subject.id, remainingWeeks, weeklyCounts);
+    const donePercent = target > 0 ? Math.min(100, entry.done / target * 100) : 0;
+    const plannedPercent = target > 0
+      ? Math.max(0, Math.min(100 - donePercent, entry.planned / target * 100)) : 0;
+    const remainingPlannedBasis = target === null ? null : target - entry.total;
+    const remainingDoneBasis = target === null ? null : target - entry.done;
+    const remainingText = function(value) {
+      if (value === null) return "—";
+      if (value > 0) return "あと " + value + "時間";
+      if (value === 0) return "標準時数に到達";
+      return Math.abs(value) + "時間超過";
+    };
+    const termChips = config.terms.map(function(term, index) {
+      const current = index === summary.currentTermIndex;
+      return '<span class="term-chip' + (current ? " current" : "") + '"' +
+        (current ? ' aria-current="true"' : "") + '>' + escapeHTML(term.label) + ' <strong>' +
+        entry.terms[index] + '</strong>' + (current ? '<small>表示中の週</small>' : '') + '</span>';
+    }).join("");
+    const paceLine = pace
+      ? '<div class="hours-pace"><span class="pace-judgement">' + escapeHTML(pace.judgement) + '</span>' +
+        '<span>残りの授業週あと' + pace.remainingWeeks + '週・週あたり約' + formatPaceNumber(pace.perWeek) +
+        'コマ必要（予定込み見込み基準）' +
+        (pace.weeklyTimetable ? '／時間割は週' + pace.weeklyTimetable + 'コマ' : '／時間割に登録なし') +
+        '</span></div>'
+      : '<div class="hours-pace"><span>標準時数が未登録のため、ペースは表示しません。</span></div>';
+    const annualUnits = annualUnitsBySubject[subject.id];
+    const annualUnitsLine = annualUnits
+      ? '<div class="hours-annual-units">年間単元：' + annualUnits.count + '単元' +
+        (annualUnits.hoursKnownCount
+          ? '・単元の時数合計 ' + annualUnits.hoursTotal + '時間' +
+            (annualUnits.hoursKnownCount < annualUnits.count
+              ? '（時数が入っている' + annualUnits.hoursKnownCount + '単元分）' : '') +
+            (target === null
+              ? '（年間標準時数は未登録）'
+              : '／年間標準時数 ' + target + '時間（差 ' +
+                Math.abs(Math.round((target - annualUnits.hoursTotal) * 10) / 10) + '時間）')
+          : '・単元の時数は未登録') +
+        '</div>'
+      : '';
+
+    return '<article class="hours-card">' +
+      '<div class="hours-card-head"><span class="hours-card-name"><i style="background:' + escapeHTML(subject.color) + '"></i>' +
+        escapeHTML(subject.label) + '</span>' +
+        '<strong class="hours-card-total">' + entry.done + '<small> / ' +
+        (target === null ? "標準未登録" : target) + '時間</small></strong></div>' +
+      '<div class="hours-card-sub">年度累計（実施）' + entry.done + '時間' +
+        (entry.initial ? '（期首累計' + entry.initial + '時間を含む）' : '') +
+        '／予定込み見込み ' + entry.total + '時間（予定' + entry.planned + '時間）</div>' +
+      (target === null ? '' :
+        '<div class="hours-track" role="img" aria-label="実施' + entry.done + '時間、予定' + entry.planned +
+          '時間、標準' + target + '時間">' +
+          '<span class="hours-track-done" style="width:' + donePercent + '%;background:' + escapeHTML(subject.color) + '"></span>' +
+          '<span class="hours-track-planned" style="width:' + plannedPercent + '%;background:' + escapeHTML(subject.color) + '"></span>' +
+        '</div>' +
+        '<div class="hours-track-legend"><span>■ 実施</span><span>□ 予定（薄い部分）</span></div>') +
+      '<div class="hours-remaining">' +
+        '<span>残り（予定込み見込み基準）：<strong>' + remainingText(remainingPlannedBasis) + '</strong></span>' +
+        '<span>残り（実施基準）：' + remainingText(remainingDoneBasis) + '</span>' +
+      '</div>' +
+      '<div class="term-chips">' + termChips + '</div>' +
+      paceLine +
+      annualUnitsLine +
+    '</article>';
+  }).join("");
+
+  return definition + '<div class="hours-card-list">' + cards + '</div>' +
+    (excluded.length
+      ? '<p class="dashboard-settings-note">集計対象外：' + escapeHTML(excluded.join("・")) + '（「週案の設定」で変更できます）</p>'
+      : '');
 }
 
 function renderAnnualTargetSummary(state, counts) {
-  const targets = state.settings.annualHours || {};
-  const configured = WEEKLY_PLAN.SUBJECTS.filter(function(subject) {
-    return Object.prototype.hasOwnProperty.call(targets, subject.id);
-  });
-  if (!configured.length) {
-    return '<p class="dashboard-settings-note">年間標準時数は未設定です。「週案の設定」から学校・学年の標準時数を登録すると、年度累計と残りの目安を確認できます。</p>';
+  return renderHoursCards(state);
+}
+
+// 取り込んだ年間単元の一覧（教科ごと・目安の月順）。
+// 目安の月と表示中の週の関係を、責めない言い方で示す。
+function renderAnnualUnitsList(state) {
+  const summaries = WEEKLY_PLAN.summarizeAnnualUnits(state);
+  if (!summaries.length) {
+    return '<p class="dashboard-empty">まだ取り込まれていません。教科書の年間指導計画をAIに読ませて作ったJSONを取り込むと、ここに単元の一覧が出ます。単元名の候補にも使われます。</p>';
   }
-  return '<div class="annual-target-list">' + configured.map(function(subject) {
-    const target = targets[subject.id];
-    const actual = counts[subject.id] || 0;
-    const remaining = target - actual;
-    const percent = target > 0 ? Math.min(100, Math.round(actual / target * 100)) : (actual ? 100 : 0);
-    return '<div class="annual-target-row"><div class="annual-target-head"><span><i style="background:' +
-      escapeHTML(subject.color) + '"></i>' + escapeHTML(subject.label) + '</span><strong>' + actual + ' / ' + target + '時間</strong></div>' +
-      '<div class="annual-target-track"><span style="width:' + percent + '%;background:' + escapeHTML(subject.color) + '"></span></div>' +
-      '<div class="annual-target-foot">' + (remaining > 0 ? '目標まであと ' + remaining + '時間' : remaining === 0 ? '標準時数に到達' : '標準時数を ' + Math.abs(remaining) + '時間超過') + '</div></div>';
-  }).join('') + '</div>';
+  const currentMonth = WEEKLY_PLAN.currentWeekMonth(state);
+  const relationLabel = { current: "今月の目安", future: "これからの目安", past: "前の月の目安" };
+  return '<p class="dashboard-settings-note">表示中の週は' + currentMonth +
+    '月です。目安の月は学校の進度でずれるものなので、候補と見通しのための目安として使ってください。週案へ自動で入ることはありません。</p>' +
+    summaries.map(function(entry) {
+      const subject = WEEKLY_PLAN.getSubject(entry.subject);
+      const hoursText = entry.hoursKnownCount
+        ? '単元の時数合計 ' + entry.hoursTotal + '時間' +
+          (entry.hoursKnownCount < entry.count
+            ? '（時数が入っている' + entry.hoursKnownCount + '単元分）' : '') +
+          (entry.target === null
+            ? '／年間標準時数は未登録'
+            : '／年間標準時数 ' + entry.target + '時間（差 ' +
+              Math.abs(Math.round((entry.target - entry.hoursTotal) * 10) / 10) + '時間）')
+        : '単元の時数は未登録' +
+          (entry.target === null ? '' : '／年間標準時数 ' + entry.target + '時間');
+      const items = entry.units.map(function(unit) {
+        const relation = WEEKLY_PLAN.annualUnitMonthRelation(state, unit.month);
+        return '<li class="annual-unit-item' + (relation === "current" ? " current" : "") + '">' +
+          '<span class="annual-unit-month">' + unit.month + '月</span>' +
+          '<span class="annual-unit-name">' + escapeHTML(unit.name) +
+            (unit.hours !== undefined ? '<small>（' + unit.hours + '時間）</small>' : '') + '</span>' +
+          '<span class="annual-unit-relation">' + relationLabel[relation] + '</span>' +
+          '<button type="button" class="ghost-button annual-unit-delete" data-annual-unit-delete="' +
+            escapeHTML(entry.subject) + '" data-annual-unit-name="' + escapeHTML(unit.name) +
+            '" data-annual-unit-month="' + unit.month + '" aria-label="' +
+            escapeHTML(entry.subject + "「" + unit.name + "」を削除") + '">削除</button>' +
+        '</li>';
+      }).join("");
+      return '<div class="annual-units-subject">' +
+        '<div class="annual-units-subject-head"><span class="annual-units-subject-name"><i style="background:' +
+          escapeHTML(subject ? subject.color : "#999999") + '"></i>' + escapeHTML(entry.subject) +
+          '<small>' + entry.count + '単元</small></span>' +
+          '<button type="button" class="ghost-button" data-annual-units-delete-subject="' +
+          escapeHTML(entry.subject) + '">' + escapeHTML(entry.subject) + 'をすべて削除</button></div>' +
+        '<p class="annual-units-hours">' + escapeHTML(hoursText) + '</p>' +
+        '<ul class="annual-unit-list">' + items + '</ul>' +
+      '</div>';
+    }).join("");
 }
 
 function renderRangeCountSummary(label, counts) {
@@ -409,7 +606,18 @@ function renderPreview(state) {
   const noticeLabel = state.settings.labels.notice || "お知らせ";
   const noticeText = WEEKLY_PLAN.getWeekNotice(state);
 
-  preview.innerHTML =
+  const shareView = document.body && document.body.classList &&
+    document.body.classList.contains("share-view");
+  const emptyWeekGuide = !shareView && WEEKLY_PLAN.isDisplayedWeekEmpty(state)
+    ? '<div class="empty-week-guide" role="note"><div><strong>この週はまだ空です</strong>' +
+      '<span>時間割から教科を入れるか、前週の授業をコピーすると、入力が速くなります。</span></div>' +
+      '<div class="empty-week-guide-actions">' +
+      '<button type="button" class="secondary-button" id="emptyWeekTimetable">時間割から反映</button>' +
+      '<button type="button" class="ghost-button" id="emptyWeekCopyPrevious">前週をコピー</button>' +
+      '</div></div>'
+    : "";
+
+  preview.innerHTML = emptyWeekGuide +
     '<div class="print-sheet print-theme-' + (state.settings.printTheme || "pink") +
       ' holiday-display-' + (state.settings.holidayDisplay === "stripe" ? "stripe" : "band") +
       '">' +
@@ -465,6 +673,8 @@ function renderSidebar(state, selected) {
   if (!target) return;
   const aiDraftEl = target.querySelector ? target.querySelector("#aiInputText") : null;
   const aiDraft = aiDraftEl ? aiDraftEl.value : "";
+  const annualUnitsDraftEl = target.querySelector ? target.querySelector("#annualUnitsText") : null;
+  const annualUnitsDraft = annualUnitsDraftEl ? annualUnitsDraftEl.value : "";
   const activePane = ["input", "bulk", "hours", "schedule", "settings"].includes(target.dataset.activePane)
     ? target.dataset.activePane
     : "input";
@@ -523,8 +733,9 @@ function renderSidebar(state, selected) {
   }, 0);
 
   const events = weekEvents.slice(0, 5).map(function(entry) {
-    return '<li><span class="dashboard-event-kind ' + (entry.kind === "holiday" ? "holiday" : "") + '">' +
-      (entry.kind === "holiday" ? "休日" : "予定") + '</span><span>' + escapeHTML(entry.name) + '</span></li>';
+    const kindLabel = entry.kind === "closure" ? "休業" : entry.kind === "holiday" ? "休日" : "予定";
+    return '<li><span class="dashboard-event-kind ' + (entry.kind === "event" ? "" : "holiday") + '">' +
+      kindLabel + '</span><span>' + escapeHTML(entry.name) + '</span></li>';
   }).join("");
 
   const subjects = WEEKLY_PLAN.SUBJECTS.filter(function(subject) {
@@ -546,13 +757,38 @@ function renderSidebar(state, selected) {
         escapeHTML(subject.label) + '</button>';
     }).join("") +
       '<button type="button" class="subject-quick subject-quick-absence' + (currentAbsent ? " active" : "") + '" data-subject-quick="__absent__">欠課</button>';
+    const currentStatus = current.status || (currentAbsent ? "absent" : "normal");
+    const originalOptions = '<option value="">（元の教科なし）</option>' +
+      WEEKLY_PLAN.SUBJECTS.map(function(subject) {
+        return '<option value="' + escapeHTML(subject.id) + '"' +
+          (current.originalSubject === subject.id ? " selected" : "") + '>' +
+          escapeHTML(subject.label) + '</option>';
+      }).join("");
     detail =
       '<div class="selected-cell-label">' + escapeHTML(dayLabel) + '</div>' +
+      '<label class="field right-detail-field"><span>コマの状態</span><select id="sideStatus">' +
+        '<option value="normal"' + (currentStatus === "normal" ? " selected" : "") + '>通常</option>' +
+        '<option value="absent"' + (currentStatus === "absent" ? " selected" : "") + '>欠課</option>' +
+        '<option value="transfer"' + (currentStatus === "transfer" ? " selected" : "") + '>振替（別の教科を実施）</option>' +
+      '</select></label>' +
+      (currentStatus !== "normal"
+        ? '<label class="field right-detail-field"><span>元の教科</span><select id="sideOriginalSubject">' +
+          originalOptions + '</select></label>' +
+          '<p class="dashboard-settings-note">' +
+          (currentStatus === "absent"
+            ? '表には「' + escapeHTML(WEEKLY_PLAN.lessonStatusLabel(current)) + '」と表示され、時数には数えません。教科ボタンを押すと通常に戻ります。'
+            : '表には実施する教科を主表示し、時数も実施する教科で数えます。教科ボタンは「実施する教科」の変更です。') +
+          '</p>'
+        : '') +
       '<div class="subject-quick-grid">' + buttons + '</div>' +
       '<label class="field right-detail-field"><span>単元名</span><input id="sideUnit" type="text" value="' +
-      escapeHTML(currentAbsent ? "" : (current.unit || "")) + '" placeholder="単元名（過去の入力から候補）" list="unitSuggestions"' + (currentAbsent ? " disabled" : "") + '></label>' +
-      '<label class="field right-detail-field"><span>メモ（プレビュー・印刷には表示しません）</span><textarea id="sideNote" rows="4" placeholder="この授業についてのメモ"' + (currentAbsent ? " disabled" : "") + '>' +
-      escapeHTML(currentAbsent ? "" : (current.note || "")) + '</textarea></label>' +
+      escapeHTML(current.unit || "") + '" placeholder="' + escapeHTML(unitInputPlaceholder(state, current.subject)) +
+      '" list="' + escapeHTML(unitSuggestionListId(current.subject)) + '"' + (currentAbsent ? " disabled" : "") + '></label>' +
+      '<label class="field right-detail-field"><span>' +
+      (currentAbsent ? '欠課の理由メモ（プレビュー・印刷には表示しません）' : 'メモ（プレビュー・印刷には表示しません）') +
+      '</span><textarea id="sideNote" rows="4" placeholder="' +
+      (currentAbsent ? '例：行事のため' : 'この授業についてのメモ') + '">' +
+      escapeHTML(current.note || "") + '</textarea></label>' +
       '<label class="test-highlight-toggle"><input id="testHighlight" type="checkbox"><span>このコマを強調表示</span></label>' +
       '<div class="quick-tool-actions"><button type="button" class="secondary-button" id="copyUnitWeek">この単元名を同じ教科のコマへ反映</button>' +
       '<button type="button" class="ghost-button block-button" id="clearCell">このコマをクリア</button></div>' +
@@ -565,6 +801,14 @@ function renderSidebar(state, selected) {
       lessonRows.map(function(row) { return '<option value="' + row.id + '"' + (movePeriodDefault && row.id === movePeriodDefault.id ? " selected" : "") + '>' + row.period + '時間目</option>'; }).join("") +
       '</select></label>' +
       '<button type="button" class="ghost-button block-button" id="moveLessonButton">このコマへ移動</button></div>';
+  } else if (current && currentRow && currentRow.id === "event" && !currentHoliday) {
+    const date = WEEKLY_PLAN.fromISODate(selected.dateKey);
+    detail = '<div class="selected-cell-label">' + escapeHTML(formatJapaneseDate(date)) + '・行事予定</div>' +
+      '<label class="field right-detail-field"><span>日課種別（行事予定の行に表示）</span>' +
+      '<input type="text" class="day-type-input" data-day-type-date="' + escapeHTML(selected.dateKey) +
+      '" value="' + escapeHTML(WEEKLY_PLAN.getDayType(state, selected.dateKey)) +
+      '" placeholder="例：短縮日課" list="dayTypeSuggestions"></label>' +
+      '<p class="dashboard-settings-note">短縮日課や午前授業の日はここに書きます。無くなるコマは自動で消さないので、そのコマを欠課にしてください。空欄に戻すと通常の日課です。</p>';
   } else if (currentHoliday) {
     detail = '<div class="empty-selection compact holiday-side-card"><div class="selection-icon">休</div><div><h2>' +
       escapeHTML(currentHoliday.name) + '</h2><p>この日は休日です。授業時数にはカウントされません。</p></div></div>';
@@ -572,7 +816,18 @@ function renderSidebar(state, selected) {
     detail = '<div class="empty-selection compact"><div class="selection-icon">⌁</div><div><h2>お知らせ</h2><p>週案の下にある「お知らせ」へ直接入力できます。</p></div></div>';
   }
 
-  target.innerHTML =
+  const setupGuide = state.settings.setupGuideSeen ? "" :
+    '<section class="setup-guide" aria-label="はじめの設定">' +
+      '<div class="setup-guide-head"><div><span class="eyebrow">START</span><h2>はじめに、この3つだけ</h2></div>' +
+      '<button type="button" class="ghost-button" id="setupGuideSkip">あとで</button></div>' +
+      '<p>最初に登録しておくと、毎週の入力がぐっと楽になります。順番は自由で、途中でやめても大丈夫です。</p>' +
+      '<ol class="setup-guide-steps">' +
+      '<li><button type="button" class="setup-guide-step" data-setup-step="timetable"><span>1</span><strong>時間割を登録する</strong><small>毎週くり返す教科を入れておきます</small></button></li>' +
+      '<li><button type="button" class="setup-guide-step" data-setup-step="annual"><span>2</span><strong>年間予定を入れる</strong><small>行事・祝日・休業を登録します</small></button></li>' +
+      '<li><button type="button" class="setup-guide-step" data-setup-step="hours"><span>3</span><strong>年間標準時数を登録する</strong><small>時数の残りとペースが見えるようになります</small></button></li>' +
+      '</ol></section>';
+
+  target.innerHTML = setupGuide +
     '<section class="dashboard-hero"><div class="dashboard-hero-head"><div><span class="eyebrow">WEEK DESK</span><h2>今週の確認</h2></div>' +
       '<span class="dashboard-status ' + (remaining === 0 && lessonSlots ? "complete" : "") + '">' + status + '</span></div>' +
       '<div class="dashboard-metrics"><div><span>授業</span><strong>' + total + '<small>時間</small></strong></div>' +
@@ -600,8 +855,10 @@ function renderSidebar(state, selected) {
       '<label class="field"><span>単元名</span><input id="bulkUnitName" type="text" list="unitSuggestions" placeholder="例：分数のわり算"></label>' +
       '<button type="button" class="secondary-button dashboard-action" id="bulkUnitPlace">この教科の単元名を週案全体に反映</button>' +
       '<p class="dashboard-settings-note">選んだ教科のコマだけが対象です。入力済みの単元名も変更されます。ほかの教科・メモ・欠課は変更しません。実行前に対象コマ数を確認します。</p>' +
+      '<button type="button" class="secondary-button dashboard-action" id="bulkTimetableApply">時間割から空きコマへ反映</button>' +
+      '<p class="dashboard-settings-note">登録した時間割の教科を、今週の空いているコマへ入れます。すでに入力があるコマは上書きしません。実行前に対象コマ数を確認します。</p>' +
       '<button type="button" class="ghost-button dashboard-action" id="copyPreviousWeekLessons">前週の授業を空きコマにコピー</button>' +
-      '<p class="dashboard-settings-note">前週の同じ曜日・時間目から、授業内容だけをコピーします。現在の入力は上書きしません。</p></section>' +
+      '<p class="dashboard-settings-note">前週の同じ曜日・時間目から、授業内容だけをコピーします。現在の入力は上書きしません。実行前に対象コマ数を確認します。</p></section>' +
 
     '<section class="dashboard-section" data-dashboard-group="hours"><div class="dashboard-section-head"><div><span class="eyebrow">SUBJECT HOURS</span><h3>教科別の時数</h3></div><span class="dashboard-count-total">' +
       total + '時間</span></div><div class="dashboard-subject-grid">' + (subjects || '<span class="count-empty">教科を入力すると、ここに集計されます</span>') + '</div></section>' +
@@ -611,27 +868,32 @@ function renderSidebar(state, selected) {
         const selectedWeek = WEEKLY_PLAN.fromISODate(state.meta.weekStart);
         const monthStart = WEEKLY_PLAN.toISODate(new Date(selectedWeek.getFullYear(), selectedWeek.getMonth(), 1));
         const monthEnd = WEEKLY_PLAN.toISODate(new Date(selectedWeek.getFullYear(), selectedWeek.getMonth() + 1, 0));
-        const schoolYear = selectedWeek.getMonth() >= 3 ? selectedWeek.getFullYear() : selectedWeek.getFullYear() - 1;
-        const yearStart = schoolYear + "-04-01";
-        const weekEndDate = new Date(selectedWeek);
-        weekEndDate.setDate(weekEndDate.getDate() + 6);
-        const yearEndDate = new Date(schoolYear + 1, 2, 31);
-        const cumulativeEnd = WEEKLY_PLAN.toISODate(weekEndDate < yearEndDate ? weekEndDate : yearEndDate);
         const monthCounts = calculateSubjectCountsForRange(state, monthStart, monthEnd);
-        const yearCounts = calculateSubjectCountsForRange(state, yearStart, cumulativeEnd);
-        const endDate = WEEKLY_PLAN.fromISODate(cumulativeEnd);
         return renderRangeCountSummary((selectedWeek.getMonth() + 1) + "月の時数", monthCounts) +
-          renderRangeCountSummary("年度累計（4/1〜" + (endDate.getMonth() + 1) + "/" + endDate.getDate() + "）", yearCounts) +
-          '<div class="annual-target-summary"><div class="annual-target-summary-title">年間標準時数との比較</div>' +
-          renderAnnualTargetSummary(state, yearCounts) + '</div>';
+          '<div class="annual-target-summary"><div class="annual-target-summary-title">教科ごとの年度の時数（実施・予定・学期別・ペース）</div>' +
+          renderHoursCards(state) + '</div>';
       })() +
-      '<p class="dashboard-settings-note">保存済みの週案から集計します。未入力の授業は数えません。年間予定の祝日と欠課は除外します。</p></section>' +
+      '</section>' +
 
     '<section class="dashboard-section dashboard-two-column" data-dashboard-group="schedule"><div><div class="dashboard-section-head"><div><span class="eyebrow">THIS WEEK</span><h3>今週の予定</h3></div></div>' +
       (events ? '<ul class="dashboard-events">' + events + '</ul>' : '<p class="dashboard-empty">年間予定はありません。</p>') +
       '<button type="button" class="ghost-button dashboard-action" id="sideAnnual">年間予定を確認</button></div>' +
     '<div><div class="dashboard-section-head"><div><span class="eyebrow">TIMETABLE</span><h3>時間割</h3></div></div><p class="dashboard-timetable-status">' +
       (timetableTotal ? timetableTotal + "コマ登録済み" : "まだ登録されていません") + '</p><button type="button" class="secondary-button dashboard-action" id="sideTimetable">時間割を確認・登録</button></div></section>' +
+
+    '<section class="dashboard-section" data-dashboard-group="schedule"><div class="dashboard-section-head"><div><span class="eyebrow">DAY TYPE</span><h3>日課種別</h3></div></div>' +
+      '<p class="dashboard-settings-note">短縮日課・午前授業などの日は、行事予定の行に表示されます。無くなるコマは自動で消さないので、欠課マークで対応してください。</p>' +
+      '<div class="day-type-list">' +
+      dates.map(function(date) {
+        const key = WEEKLY_PLAN.toISODate(date);
+        const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(state, key);
+        return '<label class="day-type-row"><span>' + escapeHTML(formatJapaneseDate(date)) + '</span>' +
+          '<input type="text" class="day-type-input" data-day-type-date="' + key + '" value="' +
+          escapeHTML(WEEKLY_PLAN.getDayType(state, key)) + '" placeholder="通常" list="dayTypeSuggestions"' +
+          (holiday ? " disabled" : "") + '></label>';
+      }).join("") +
+      '</div><datalist id="dayTypeSuggestions"><option value="短縮日課"></option><option value="午前授業"></option>' +
+      '<option value="午後授業"></option><option value="参観日"></option><option value="振替休業"></option></datalist></section>' +
 
     '<section class="settings-section dashboard-ai-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">AI INPUT</span><h3>AIに仮入力してもらう</h3></div></div>' +
       '<p class="dashboard-settings-note">普段使っているAIに「AIへの頼み方」を渡すと、週案の仮入力JSONを作ってもらえます。返ってきたJSONを貼り付けるか、ファイルで読み込むと、この週のマスへ反映されます。設定・時間割・年間予定は変更しません。</p>' +
@@ -641,15 +903,41 @@ function renderSidebar(state, selected) {
       '<details class="dashboard-ai-example"><summary>記入例を見る</summary><pre>' +
       escapeHTML(JSON.stringify(WEEKLY_PLAN.buildAIInputExample(state), null, 2)) +
       '</pre></details></section>' +
+    '<section class="settings-section dashboard-ai-card dashboard-annual-units-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">ANNUAL UNITS</span><h3>年間単元計画を取り込む</h3></div></div>' +
+      '<p class="dashboard-settings-note">教科書会社の年間指導計画のデータは、このアプリには入っていません。自分の教科書の年間指導計画のページやPDFを普段使っているAIに渡し、「年間単元用の頼み方」で単元名・目安の月・時数だけをJSONにしてもらって取り込みます。取り込んだ単元はこの端末の中だけに保存され、共有URLには含まれません（JSONの書き出し・読み込みには含まれます）。単元名の候補の先頭に出るのと、進み具合の目安に使います。週案へ自動で入ることはありません。</p>' +
+      '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="annualUnitsPromptCopy">年間単元用の頼み方をコピー</button><button type="button" class="ghost-button" id="annualUnitsExampleDownload">記入例JSONをダウンロード</button></div>' +
+      '<label class="field dashboard-ai-field"><span>AIが作った年間単元JSON</span><textarea id="annualUnitsText" rows="7" placeholder="AIの回答をそのまま貼り付けてください（コードブロック付きでも読み込めます。複数教科をまとめた配列でも大丈夫です）"></textarea></label>' +
+      '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="annualUnitsApply">貼り付けた内容を取り込む</button><button type="button" class="ghost-button" id="annualUnitsFileButton">JSONファイルを選ぶ</button><input id="annualUnitsFile" type="file" accept=".json,application/json" hidden></div>' +
+      '<details class="dashboard-ai-example"><summary>記入例を見る</summary><pre>' +
+      escapeHTML(JSON.stringify(WEEKLY_PLAN.buildAnnualUnitsExample(), null, 2)) +
+      '</pre></details>' +
+      '<div class="annual-units-list-wrap"><h4 class="annual-units-list-title">取り込んだ年間単元</h4>' +
+      renderAnnualUnitsList(state) + '</div></section>' +
     '<section class="settings-section dashboard-data-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">DATA</span><h3>データを保管する</h3></div></div>' +
-      '<p class="dashboard-settings-note">別の端末でも使うなら、JSONを書き出してGoogle Driveに保存しておくと安心です。</p>' +
+      '<p class="dashboard-settings-note">週案はこの端末の中（ブラウザ）に自動保存されます。端末を変えたり、ブラウザのデータを消したりすると自動では引き継がれないので、別の端末でも使う場合や念のための控えとして、JSONを書き出してGoogle Driveなどに保存しておくと安心です。</p>' +
+      (function() {
+        const backup = WEEKLY_PLAN.backupReminderStatus(state);
+        const lastLabel = backup.lastExportedAt
+          ? new Date(backup.lastExportedAt).toLocaleString("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
+          : "まだ書き出していません";
+        return '<p class="backup-status' + (backup.due ? " backup-due" : "") + '">最後のJSON書き出し：' +
+          escapeHTML(lastLabel) +
+          (backup.due ? '<span class="backup-reminder">' + escapeHTML(backup.message) + '</span>' : '') +
+          '</p>';
+      })() +
       '<label class="field dashboard-drive-field"><span>Google Driveの保管フォルダ</span><input id="driveFolderUrl" type="url" value="' + escapeHTML(getDriveFolderUrl()) + '" placeholder="DriveフォルダのURLを貼り付け"></label>' +
       '<div class="dashboard-data-actions"><button type="button" class="secondary-button" id="openDriveFolder">Google Driveを開く</button><button type="button" class="ghost-button" id="dashboardExport">JSONを書き出す</button><button type="button" class="ghost-button" id="dashboardImport">JSONを読み込む</button></div>' +
       '<p class="dashboard-settings-note dashboard-drive-note">このアプリからDriveへ直接保存するのではなく、JSONをDriveに保管する方式です。</p></section>' +
     '<section class="settings-section summary-tool-card dashboard-settings-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">SETTINGS</span><h3>週案の基本設定</h3></div>' +
-      '<button type="button" class="ghost-button" id="openSettings">設定を開く</button></div><p class="dashboard-settings-note">曜日・授業時数・行の表示・印刷レイアウトを調整できます。</p></section>';
+      '<button type="button" class="ghost-button" id="openSettings">設定を開く</button></div><p class="dashboard-settings-note">曜日・授業時数・行の表示・印刷レイアウトを調整できます。</p>' +
+      '<div class="dashboard-data-actions dashboard-settings-actions">' +
+      '<button type="button" class="ghost-button" id="setupGuideShow">はじめの案内をもう一度見る</button>' +
+      '<button type="button" class="ghost-button" id="newSchoolYear">新しい年度を始める</button></div>' +
+      '<p class="dashboard-settings-note">「新しい年度を始める」は、時間割や表示・印刷の設定を引き継いで、週案・期首累計・年間単元・年間予定を空にします。実行前にJSONの書き出しを促します。</p></section>';
   const aiTextEl = target.querySelector ? target.querySelector("#aiInputText") : null;
   if (aiTextEl && aiDraft) aiTextEl.value = aiDraft;
+  const annualUnitsTextEl = target.querySelector ? target.querySelector("#annualUnitsText") : null;
+  if (annualUnitsTextEl && annualUnitsDraft) annualUnitsTextEl.value = annualUnitsDraft;
   target.querySelectorAll("[data-dashboard-tab]").forEach(function(button) {
     const active = button.dataset.dashboardTab === activePane;
     button.classList.toggle("active", active);
@@ -659,27 +947,38 @@ function renderSidebar(state, selected) {
 function renderSelectedEditor() { return ""; }
 
 
-function renderSettingsModal(state) {
+function renderSettingsModal(state, group) {
   const target = document.getElementById("settingsContent");
   if (!target) return;
   const label = state.settings.labels;
+  const groups = ["basic", "display", "hours", "print"];
+  const activeGroup = groups.includes(group) ? group
+    : groups.includes(target.dataset.activeSettingsGroup) ? target.dataset.activeSettingsGroup : "basic";
+  target.dataset.activeSettingsGroup = activeGroup;
+  const groupTabs = '<nav class="settings-group-tabs" aria-label="設定の種類">' +
+    [["basic", "基本"], ["display", "表示"], ["hours", "時数"], ["print", "印刷"]].map(function(item) {
+      const active = item[0] === activeGroup;
+      return '<button type="button" class="settings-group-tab' + (active ? " active" : "") +
+        '" data-settings-group-tab="' + item[0] + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+        item[1] + '</button>';
+    }).join("") + '</nav>';
 
   target.innerHTML =
     '<div class="settings-modal-head"><div><span class="eyebrow">SETTINGS</span><h2 id="settingsTitle">週案の設定</h2><p>曜日、週案の構成、印刷レイアウトなどをここで調整します。</p></div>' +
-      '<button type="button" class="ghost-button" id="settingsClose">閉じる</button></div>' +
-    '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">WEEK</span><h3>週の基本情報</h3></div></div>' +
+      '<button type="button" class="ghost-button" id="settingsClose">閉じる</button></div>' + groupTabs +
+    '<section class="settings-section" data-settings-group="basic"><div class="section-heading"><div><span class="eyebrow">WEEK</span><h3>週の基本情報</h3></div></div>' +
       '<div class="form-grid two"><label class="field"><span>学級</span><input id="metaGradeClass" type="text" value="' + escapeHTML(state.meta.gradeClass) + '" placeholder="6-1"></label>' +
       '<label class="field"><span>週の開始日</span><input id="metaWeekStart" type="date" value="' + escapeHTML(state.meta.weekStart) + '"></label></div>' +
       '<label class="field"><span>学校名（印刷時に表示）</span><input id="metaSchoolName" type="text" value="' + escapeHTML(state.meta.schoolName) + '" placeholder="学校名"></label>' +
       '<div class="form-grid two"><label class="field"><span>先生名</span><input id="metaTeacherName" type="text" value="' + escapeHTML(state.meta.teacherName) + '" placeholder="任意"></label>' +
       '<label class="field"><span>週案タイトル</span><input id="metaTitle" type="text" value="' + escapeHTML(state.meta.title) + '" placeholder="週案"></label></div></section>' +
-    '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">DISPLAY</span><h3>表示する曜日</h3></div></div>' +
+    '<section class="settings-section" data-settings-group="display"><div class="section-heading"><div><span class="eyebrow">DISPLAY</span><h3>表示する曜日</h3></div></div>' +
       '<div class="weekday-grid">' +
       [[1,"月"],[2,"火"],[3,"水"],[4,"木"],[5,"金"],[6,"土"],[0,"日"]].map(function(item) {
         return '<label class="toggle-chip"><input type="checkbox" data-weekday="' + item[0] + '"' +
           (state.settings.weekdays.includes(item[0]) ? " checked" : "") + '><span>' + item[1] + '</span></label>';
       }).join("") + '</div></section>' +
-    '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">ROWS</span><h3>学校に合わせて週案を組み立てる</h3></div><span class="mini-help">表示・名前・順番を変更</span></div>' +
+    '<section class="settings-section" data-settings-group="display"><div class="section-heading"><div><span class="eyebrow">ROWS</span><h3>学校に合わせて週案を組み立てる</h3></div><span class="mini-help">表示・名前・順番を変更</span></div>' +
       '<p class="settings-explain">授業時数に数えるのは「時間目」の行だけです。中休み・給食・そうじ・帰りの会・下校などは自由な行として追加できます。</p>' +
       '<div class="period-quick"><span>授業時数</span>' +
       [4,5,6,7,8].map(function(n) {
@@ -704,16 +1003,48 @@ function renderSettingsModal(state) {
           (row.custom ? '<button type="button" class="ghost-button row-remove-button" data-row-remove="' + row.id + '">削除</button>' : '') + '</div></div>';
       }).join("") + '</div>' +
       '<div class="custom-row-actions"><span>学校独自の行を追加</span><button type="button" class="secondary-button" data-row-add="text">文字入力の行</button><button type="button" class="secondary-button" data-row-add="time">時刻の行</button></div></section>' +
-    '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">ANNUAL HOURS</span><h3>教科ごとの年間標準時数</h3></div></div>' +
-      '<p class="settings-explain">学校・学年で使う年間標準時数を入力します。空欄の教科は比較に表示しません。ここで設定した値はこの週案データに保存されます。</p>' +
+    '<section class="settings-section" data-settings-group="hours"><div class="section-heading"><div><span class="eyebrow">ANNUAL HOURS</span><h3>教科ごとの年間標準時数</h3></div></div>' +
+      '<p class="settings-explain">学校・学年で使う年間標準時数を入力します。空欄の教科はペース表示の対象にしません。「集計対象」のチェックを外した教科は時数に数えません（委員会・クラブ・行事は最初から対象外です）。</p>' +
       '<div class="annual-hours-settings">' +
       WEEKLY_PLAN.SUBJECTS.map(function(subject) {
         const value = Object.prototype.hasOwnProperty.call(state.settings.annualHours || {}, subject.id) ? state.settings.annualHours[subject.id] : "";
-        return '<label class="annual-hours-setting"><span><i style="background:' + escapeHTML(subject.color) + '"></i>' + escapeHTML(subject.label) + '</span>' +
+        const counted = WEEKLY_PLAN.isCountedSubject(state, subject.id);
+        return '<div class="annual-hours-setting"><span><i style="background:' + escapeHTML(subject.color) + '"></i>' + escapeHTML(subject.label) + '</span>' +
           '<input type="number" min="0" max="2000" step="1" inputmode="numeric" data-annual-hours="' + escapeHTML(subject.id) + '" value="' + escapeHTML(value === "" ? "" : String(value)) + '" placeholder="未設定" aria-label="' + escapeHTML(subject.label) + 'の年間標準時数">' +
+          '<small>時間</small>' +
+          '<label class="counted-toggle"><input type="checkbox" data-count-subject="' + escapeHTML(subject.id) + '"' +
+          (counted ? " checked" : "") + '><span>集計対象</span></label></div>';
+      }).join("") + '</div></section>' +
+    '<section class="settings-section" data-settings-group="hours"><div class="section-heading"><div><span class="eyebrow">INITIAL HOURS</span><h3>期首累計（年度途中から使い始めた場合）</h3></div></div>' +
+      '<p class="settings-explain">基準日までにすでに実施した時数を教科ごとに入力します。年度累計は「期首累計＋基準日の翌日以降の週案コマ数」で計算し、基準日以前のコマは二重計上を避けるため集計に含めません。未入力の場合はこれまでどおり全コマを数えます。</p>' +
+      '<label class="field"><span>基準日（この日までの実施分）</span><input id="initialHoursDate" type="date" value="' +
+      escapeHTML(state.settings.initialHoursDate || "") + '"></label>' +
+      '<div class="annual-hours-settings initial-hours-settings">' +
+      WEEKLY_PLAN.SUBJECTS.map(function(subject) {
+        const value = Object.prototype.hasOwnProperty.call(state.settings.initialHours || {}, subject.id) ? state.settings.initialHours[subject.id] : "";
+        return '<label class="annual-hours-setting"><span><i style="background:' + escapeHTML(subject.color) + '"></i>' + escapeHTML(subject.label) + '</span>' +
+          '<input type="number" min="0" max="2000" step="1" inputmode="numeric" data-initial-hours="' + escapeHTML(subject.id) + '" value="' + escapeHTML(value === "" ? "" : String(value)) + '" placeholder="0" aria-label="' + escapeHTML(subject.label) + 'の期首累計">' +
           '<small>時間</small></label>';
       }).join("") + '</div></section>' +
-    '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">PRINT</span><h3>印刷レイアウト</h3></div></div>' +
+    (function() {
+      const config = WEEKLY_PLAN.getTermConfig(state);
+      return '<section class="settings-section" data-settings-group="basic"><div class="section-heading"><div><span class="eyebrow">TERMS</span><h3>学期区切りと年度終了日</h3></div></div>' +
+      '<p class="settings-explain">学期別の時数と、残りの授業週数（ペース表示）の計算に使います。初期値は一般的な区切りです。学校に合わせて変更してください。</p>' +
+      '<div class="print-setting-row"><span class="print-setting-label">学期制</span>' +
+      '<div class="segmented"><label><input type="radio" name="termSystem" value="3"' +
+      (config.system === "3" ? " checked" : "") + '><span>3学期制</span></label>' +
+      '<label><input type="radio" name="termSystem" value="2"' +
+      (config.system === "2" ? " checked" : "") + '><span>2学期制</span></label></div></div>' +
+      '<div class="form-grid two">' +
+      config.terms.map(function(term, index) {
+        return '<label class="field"><span>' + escapeHTML(term.label) + 'の開始日</span>' +
+          '<input type="date" data-term-start="term' + (index + 1) + '" value="' + escapeHTML(term.start) + '"></label>';
+      }).join("") +
+      '<label class="field"><span>年度終了日</span><input id="yearEndDate" type="date" value="' +
+      escapeHTML(config.yearEnd) + '"></label></div>' +
+      '<button type="button" class="ghost-button" id="termReset">学期区切りと年度終了日を初期値に戻す</button></section>';
+    })() +
+    '<section class="settings-section" data-settings-group="print"><div class="section-heading"><div><span class="eyebrow">PRINT</span><h3>印刷レイアウト</h3></div></div>' +
       '<p class="settings-explain">表示する行は上の「週案の構成」の表示切替と連動します。行が多い場合は、1枚に収まるよう自動で少し縮小します。</p>' +
       '<div class="print-setting-row"><span class="print-setting-label">向き</span>' +
       '<div class="segmented"><label><input type="radio" name="printOrientation" value="portrait"' +
@@ -762,10 +1093,10 @@ function renderAnnualModal(state) {
 
   const items = annual.length
     ? annual.map(function(entry) {
-        const kindLabel = entry.kind === "holiday" ? "祝日" : "行事";
+        const kindLabel = entry.kind === "closure" ? "休業" : entry.kind === "holiday" ? "祝日" : "行事";
         const end = entry.endDate && entry.endDate !== entry.startDate ? entry.endDate : "";
         return '<div class="annual-item" data-annual-id="' + escapeHTML(entry.id) + '">' +
-          '<div class="annual-item-head"><span class="annual-kind ' + (entry.kind === "holiday" ? "holiday" : "event") + '">' + kindLabel + '</span>' +
+          '<div class="annual-item-head"><span class="annual-kind ' + (entry.kind === "event" ? "event" : "holiday") + '">' + kindLabel + '</span>' +
             '<button type="button" class="ghost-button" data-annual-delete="' + escapeHTML(entry.id) + '">削除</button></div>' +
           '<div class="annual-item-grid">' +
             '<label class="field"><span>開始日</span><input type="date" data-annual-field="startDate" data-annual-id="' + escapeHTML(entry.id) + '" value="' + escapeHTML(entry.startDate) + '"></label>' +
@@ -773,6 +1104,7 @@ function renderAnnualModal(state) {
             '<label class="field"><span>種類</span><select data-annual-field="kind" data-annual-id="' + escapeHTML(entry.id) + '">' +
               '<option value="event"' + (entry.kind === "event" ? " selected" : "") + '>行事</option>' +
               '<option value="holiday"' + (entry.kind === "holiday" ? " selected" : "") + '>祝日</option>' +
+              '<option value="closure"' + (entry.kind === "closure" ? " selected" : "") + '>休業（長期休業）</option>' +
             '</select></label>' +
             '<label class="field annual-name-field"><span>名称</span><input type="text" data-annual-field="name" data-annual-id="' + escapeHTML(entry.id) + '" value="' + escapeHTML(entry.name) + '"></label>' +
           '</div>' +
@@ -784,7 +1116,7 @@ function renderAnnualModal(state) {
   const today = WEEKLY_PLAN.toISODate(new Date());
 
   target.innerHTML =
-    '<div class="settings-modal-head"><div><span class="eyebrow">CALENDAR</span><h2 id="annualTitle">年間予定</h2><p>行事や祝日を登録すると、該当週の「行事予定」へ自動で表示します。祝日はその日の全コマを休日表示にします。</p></div>' +
+    '<div class="settings-modal-head"><div><span class="eyebrow">CALENDAR</span><h2 id="annualTitle">年間予定</h2><p>行事や祝日を登録すると、該当週の「行事予定」へ自動で表示します。祝日と休業（夏休みなどの長期休業）はその日の全コマを休日表示にし、時数のペース計算でも休業の週を除きます。</p></div>' +
       '<button type="button" class="ghost-button" id="annualClose">閉じる</button></div>' +
     '<section class="settings-section holiday-import-section"><div class="section-heading"><div><span class="eyebrow">HOLIDAYS</span><h3>' + (WEEKLY_PLAN.fromISODate(state.meta.weekStart).getMonth() >= 3 ? WEEKLY_PLAN.fromISODate(state.meta.weekStart).getFullYear() : WEEKLY_PLAN.fromISODate(state.meta.weekStart).getFullYear() - 1) + '年度の祝日</h3></div></div>' +
       '<p class="settings-explain">無料の祝日データから、選択中の週が属する年度（4月〜翌年3月）の祝日を登録します。登録済みの行事は残し、同じ日付の祝日は重複登録しません。</p>' +
@@ -793,13 +1125,13 @@ function renderAnnualModal(state) {
     '<section class="settings-section annual-csv-section"><div class="section-heading"><div><span class="eyebrow">CSV</span><h3>年間予定をまとめて登録</h3></div></div>' +
       '<p class="settings-explain">学校の年間行事予定をCSVで読み込めます。先にテンプレートを保存し、開始日・終了日・種類・名称を入力してください。登録済みの予定もCSV保存でき、読み込みは追加方式で既存の予定を削除・上書きしません。</p>' +
       '<div class="dialog-actions"><button type="button" class="secondary-button" id="annualCSVTemplate">CSVテンプレート</button><button type="button" class="header-button secondary-button" id="annualCSVImportButton">CSVを読み込む</button><button type="button" class="header-button secondary-button" id="annualCSVExportButton">登録済みをCSV保存</button><input id="annualCSVInput" type="file" accept=".csv,text/csv" hidden></div>' +
-      '<p class="mini-help">日付は YYYY-MM-DD、種類は「行事」または「祝日」。同じ内容は重複登録しません。</p></section>' +
+      '<p class="mini-help">日付は YYYY-MM-DD、種類は「行事」「祝日」「休業」。同じ内容は重複登録しません。</p></section>' +
     '<section class="settings-section annual-add-section"><div class="section-heading"><div><span class="eyebrow">ADD</span><h3>年間予定を追加</h3></div><span class="mini-help">1日だけなら終了日は空欄でOK</span></div>' +
       '<div class="annual-form-grid">' +
         '<label class="field"><span>開始日</span><input id="annualStartDate" type="date" value="' + escapeHTML(today) + '"></label>' +
         '<label class="field"><span>終了日</span><input id="annualEndDate" type="date"></label>' +
-        '<label class="field"><span>種類</span><select id="annualKind"><option value="event">行事</option><option value="holiday">祝日</option></select></label>' +
-        '<label class="field annual-name-field"><span>名称</span><input id="annualName" type="text" placeholder="例：運動会"></label>' +
+        '<label class="field"><span>種類</span><select id="annualKind"><option value="event">行事</option><option value="holiday">祝日</option><option value="closure">休業（長期休業）</option></select></label>' +
+        '<label class="field annual-name-field"><span>名称</span><input id="annualName" type="text" placeholder="例：運動会／冬休み"></label>' +
       '</div>' +
       '<button type="button" class="header-button primary" id="annualAdd">年間予定に追加</button></section>' +
     '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">LIST</span><h3>登録済みの年間予定</h3></div><span class="mini-help">' + annual.length + '件</span></div>' +
@@ -818,7 +1150,11 @@ window.WEEKLY_RENDER = {
   calculateSubjectCounts,
   calculateSubjectCountsForRange,
   renderAnnualTargetSummary,
+  renderHoursCards,
+  renderAnnualUnitsList,
   collectUnitSuggestions,
+  renderUnitSuggestionList,
+  unitSuggestionListId,
   updatePrintLessonView,
   updatePrintTextView,
   updatePrintTimeView,

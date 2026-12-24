@@ -15,9 +15,9 @@ const SUBJECTS = [
   { id: "総合", label: "総合", color: "#6e6e72" },
   { id: "書写", label: "書写", color: "#e85b6b" },
   { id: "学活", label: "学活", color: "#5e78da" },
-  { id: "委員会", label: "委員会", color: "#66727e" },
-  { id: "クラブ", label: "クラブ", color: "#66727e" },
-  { id: "行事", label: "行事", color: "#66727e" }
+  { id: "委員会", label: "委員会", color: "#66727e", countedDefault: false },
+  { id: "クラブ", label: "クラブ", color: "#66727e", countedDefault: false },
+  { id: "行事", label: "行事", color: "#66727e", countedDefault: false }
 ];
 
 const ROW_DEFS = [
@@ -128,6 +128,90 @@ function normalizeAnnualHours(value) {
   return result;
 }
 
+function normalizeCountSubjects(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {};
+  SUBJECTS.forEach(function(subject) {
+    if (typeof source[subject.id] === "boolean") result[subject.id] = source[subject.id];
+  });
+  return result;
+}
+
+function normalizeTermStarts(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {};
+  ["term1", "term2", "term3"].forEach(function(key) {
+    result[key] = isValidISODate(source[key]) ? source[key] : "";
+  });
+  return result;
+}
+
+function normalizeDayTypes(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {};
+  Object.keys(source).forEach(function(dateKey) {
+    if (!isValidISODate(dateKey)) return;
+    const text = String(source[dateKey] || "").trim().slice(0, 20);
+    if (text) result[dateKey] = text;
+  });
+  return result;
+}
+
+// 年度の月順（4月が先頭、3月が最後）。目安の月の並び替えと前後判定に使う。
+function schoolMonthIndex(month) {
+  const value = Number(month);
+  if (!Number.isInteger(value) || value < 1 || value > 12) return -1;
+  return (value + 8) % 12;
+}
+
+function compareAnnualUnits(a, b) {
+  return schoolMonthIndex(a.month) - schoolMonthIndex(b.month);
+}
+
+// 年間単元計画（先生が自分の教科書の計画をAIでJSON化して取り込んだもの）。
+// 形は { 教科id: [{ name, month, hours? }] }。データ自体は同梱しない。
+// 旧データに無ければ空として読む。壊れた項目は落として残りを生かす。
+function normalizeAnnualUnits(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {};
+  SUBJECTS.forEach(function(subject) {
+    const list = source[subject.id];
+    if (!Array.isArray(list)) return;
+    const seen = new Set();
+    const units = [];
+    list.forEach(function(item) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return;
+      const name = String(item.name || "").trim().slice(0, 100);
+      const month = Number(item.month);
+      if (!name || schoolMonthIndex(month) < 0) return;
+      const key = name + "|" + month;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const unit = { name: name, month: month };
+      const hours = Number(item.hours);
+      if (item.hours !== undefined && item.hours !== null && item.hours !== "" &&
+          Number.isFinite(hours) && hours > 0 && hours <= 500) {
+        unit.hours = Math.round(hours * 10) / 10;
+      }
+      units.push(unit);
+    });
+    if (units.length) {
+      result[subject.id] = units
+        .map(function(unit, index) { return { unit: unit, index: index }; })
+        .sort(function(a, b) { return compareAnnualUnits(a.unit, b.unit) || a.index - b.index; })
+        .map(function(entry) { return entry.unit; })
+        .slice(0, 200);
+    }
+  });
+  return result;
+}
+
+function isValidExportedAt(value) {
+  if (!value || typeof value !== "string") return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.getFullYear() >= 2000 && date.getFullYear() <= 2100;
+}
+
 function defaultState() {
   const monday = getMonday();
   const weekStart = toISODate(monday);
@@ -171,8 +255,18 @@ function defaultState() {
       holidayDisplay: "band",
       printTheme: "pink",
       showTimeCount: true,
-      annualHours: {}
+      annualHours: {},
+      initialHours: {},
+      initialHoursDate: "",
+      termSystem: "3",
+      termStarts: { term1: "", term2: "", term3: "" },
+      yearEndDate: "",
+      countSubjects: {},
+      setupGuideSeen: false,
+      lastExportedAt: ""
     },
+    dayTypes: {},
+    annualUnits: {},
     timetable: makeTimetableTemplate(),
     calendar: {
       annual: []
@@ -195,8 +289,25 @@ function normalizeState(raw) {
       customRows: normalizeCustomRows((source.settings || {}).customRows),
       rowOrder: Array.isArray((source.settings || {}).rowOrder) ? (source.settings || {}).rowOrder.map(String) : base.settings.rowOrder.slice(),
       visible: { ...base.settings.visible, ...((source.settings || {}).visible || {}) },
-      annualHours: normalizeAnnualHours((source.settings || {}).annualHours)
+      annualHours: normalizeAnnualHours((source.settings || {}).annualHours),
+      initialHours: normalizeAnnualHours((source.settings || {}).initialHours),
+      initialHoursDate: isValidISODate((source.settings || {}).initialHoursDate)
+        ? (source.settings || {}).initialHoursDate : "",
+      termSystem: String((source.settings || {}).termSystem) === "2" ? "2" : "3",
+      termStarts: normalizeTermStarts((source.settings || {}).termStarts),
+      yearEndDate: isValidISODate((source.settings || {}).yearEndDate)
+        ? (source.settings || {}).yearEndDate : "",
+      countSubjects: normalizeCountSubjects((source.settings || {}).countSubjects),
+      // 初回案内は保存データが無い初回だけ出す。既存データ（項目が無いもの）は
+      // 案内済みとして扱い、既存ユーザーに突然出さない。
+      setupGuideSeen: source.settings && Object.prototype.hasOwnProperty.call(source.settings, "setupGuideSeen")
+        ? !!source.settings.setupGuideSeen
+        : Object.keys(source).length > 0,
+      lastExportedAt: isValidExportedAt((source.settings || {}).lastExportedAt)
+        ? String(source.settings.lastExportedAt) : ""
     },
+    dayTypes: normalizeDayTypes(source.dayTypes),
+    annualUnits: normalizeAnnualUnits(source.annualUnits),
     cells: { ...base.cells, ...(source.cells || {}) },
     timetable: source.timetable && typeof source.timetable === "object"
       ? JSON.parse(JSON.stringify(source.timetable))
@@ -211,7 +322,7 @@ function normalizeState(raw) {
               id: String(item.id || ("annual-import-" + startDate + "-" + index)),
               startDate,
               endDate: endDate && endDate >= startDate ? endDate : startDate,
-              kind: item.kind === "holiday" ? "holiday" : "event",
+              kind: ["holiday", "closure"].includes(item.kind) ? item.kind : "event",
               name: String(item.name || item.eventName || "").trim()
             };
           }).filter(function(entry) {
@@ -325,21 +436,139 @@ function normalizeState(raw) {
   return state;
 }
 
-function createLessonCell(subject = "", unit = "", note = "", absent = false) {
-  return { kind: "lesson", subject, unit, note, absent: !!absent };
+function createLessonCell(subject = "", unit = "", note = "", absent = false, status = "", originalSubject = "") {
+  const cell = {
+    kind: "lesson",
+    subject: SUBJECTS.some(function(item) { return item.id === subject; }) ? subject : "",
+    unit: String(unit || ""),
+    note: String(note || ""),
+    absent: false,
+    status: "normal",
+    originalSubject: SUBJECTS.some(function(item) { return item.id === originalSubject; }) ? originalSubject : ""
+  };
+  if (status === "absent" || absent) {
+    cell.status = "absent";
+    cell.absent = true;
+    if (!cell.originalSubject) cell.originalSubject = cell.subject;
+    cell.subject = cell.originalSubject;
+  } else if (status === "transfer") {
+    cell.status = "transfer";
+  } else {
+    cell.originalSubject = "";
+  }
+  return cell;
+}
+
+function normalizeLessonCell(source) {
+  const item = source && typeof source === "object" && !Array.isArray(source) ? source : {};
+  const valid = function(value) {
+    const text = String(value || "");
+    return SUBJECTS.some(function(entry) { return entry.id === text; }) ? text : "";
+  };
+  const subject = valid(item.subject);
+  let originalSubject = valid(item.originalSubject);
+  // 旧データは absent のみ。新データは status を正とし、absent は互換用に同期する。
+  let status = ["absent", "transfer"].includes(item.status) ? item.status : "normal";
+  if (status === "normal" && item.absent) status = "absent";
+  if (status === "absent") {
+    if (!originalSubject) originalSubject = subject;
+    return {
+      kind: "lesson",
+      subject: originalSubject,
+      unit: String(item.unit || ""),
+      note: String(item.note || ""),
+      absent: true,
+      status: "absent",
+      originalSubject: originalSubject
+    };
+  }
+  if (status === "transfer") {
+    return {
+      kind: "lesson",
+      subject: subject,
+      unit: String(item.unit || ""),
+      note: String(item.note || ""),
+      absent: false,
+      status: "transfer",
+      originalSubject: originalSubject
+    };
+  }
+  return {
+    kind: "lesson",
+    subject: subject,
+    unit: String(item.unit || ""),
+    note: String(item.note || ""),
+    absent: false,
+    status: "normal",
+    originalSubject: ""
+  };
+}
+
+// 教科選択（通常の教科名 / __absent__ / __transfer__）をコマへ反映する。
+// 欠課では元の教科を保持し、単元名・メモは消さない（メモは欠課の理由として使える）。
+// 振替中に教科を選び直した場合は「実施する教科」の変更として扱い、元の教科を保持する。
+function applyLessonSubjectChoice(cell, value) {
+  if (value === "__absent__") {
+    if (cell.status !== "absent") {
+      cell.originalSubject = cell.status === "transfer"
+        ? (cell.originalSubject || cell.subject || "")
+        : (cell.subject || "");
+    }
+    cell.status = "absent";
+    cell.absent = true;
+    cell.subject = cell.originalSubject || "";
+    return cell;
+  }
+  if (value === "__transfer__") {
+    if (cell.status !== "transfer") {
+      cell.originalSubject = cell.status === "absent"
+        ? (cell.originalSubject || cell.subject || "")
+        : (cell.subject || "");
+      if (!cell.subject) cell.subject = cell.originalSubject;
+    }
+    cell.status = "transfer";
+    cell.absent = false;
+    return cell;
+  }
+  const subject = SUBJECTS.some(function(item) { return item.id === value; }) ? value : "";
+  if (cell.status === "transfer" && subject) {
+    cell.subject = subject;
+    cell.absent = false;
+    return cell;
+  }
+  cell.status = "normal";
+  cell.absent = false;
+  cell.originalSubject = "";
+  cell.subject = subject;
+  return cell;
+}
+
+function setLessonStatus(cell, status) {
+  if (status === "absent") return applyLessonSubjectChoice(cell, "__absent__");
+  if (status === "transfer") return applyLessonSubjectChoice(cell, "__transfer__");
+  const restored = cell.subject || cell.originalSubject || "";
+  cell.status = "normal";
+  cell.absent = false;
+  cell.originalSubject = "";
+  cell.subject = restored;
+  return cell;
+}
+
+function lessonStatusLabel(cell) {
+  if (!cell) return "";
+  if (cell.status === "absent" || cell.absent) {
+    return cell.originalSubject ? "欠課（" + cell.originalSubject + "）" : "欠課";
+  }
+  if (cell.status === "transfer") {
+    return cell.originalSubject ? "振替（" + cell.originalSubject + "から）" : "振替";
+  }
+  return "";
 }
 
 function normalizeCellForRow(row, value) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   if (row.type === "lesson") {
-    const subject = String(source.subject || "");
-    return {
-      kind: "lesson",
-      subject: SUBJECTS.some(function(item) { return item.id === subject; }) ? subject : "",
-      unit: String(source.unit || ""),
-      note: String(source.note || ""),
-      absent: !!source.absent
-    };
+    return normalizeLessonCell(source);
   }
   if (row.type === "time") {
     const time = String(source.time || "");
@@ -444,9 +673,10 @@ function fillEmptyLessonSlots(state, subject, unit, requestedCount) {
       if (state.settings.visible[rowId] === false) continue;
       const cell = getCell(state, dateKey, rowId);
       // Only fill truly empty slots; never overwrite existing subjects, notes, units, or absences.
-      if (cell.absent || cell.subject || String(cell.unit || "").trim() || String(cell.note || "").trim()) continue;
+      if (cell.absent || cell.status !== "normal" || cell.subject || String(cell.unit || "").trim() || String(cell.note || "").trim()) continue;
       cell.subject = subject;
       cell.unit = cleanUnit;
+      cell.originalSubject = "";
       placed.push({ dateKey: dateKey, rowId: rowId });
       if (placed.length >= limit) return placed;
     }
@@ -454,8 +684,8 @@ function fillEmptyLessonSlots(state, subject, unit, requestedCount) {
   return placed;
 }
 
-function copyPreviousWeekLessons(state) {
-  const copied = [];
+function collectPreviousWeekCopies(state) {
+  const copies = [];
   const dates = getWeekDatesFromState(state);
   for (const date of dates) {
     const dateKey = toISODate(date);
@@ -470,15 +700,80 @@ function copyPreviousWeekLessons(state) {
       const source = normalizeCellForRow(getRowDef(rowId, state), sourceDay[rowId]);
       if (source.absent || !(source.subject || String(source.unit || "").trim() || String(source.note || "").trim())) continue;
       const target = getCell(state, dateKey, rowId);
-      if (target.absent || target.subject || String(target.unit || "").trim() || String(target.note || "").trim()) continue;
-      target.subject = source.subject;
-      target.unit = source.unit;
-      target.note = source.note;
-      target.absent = false;
-      copied.push({ dateKey: dateKey, rowId: rowId });
+      if (target.absent || target.status !== "normal" || target.subject || String(target.unit || "").trim() || String(target.note || "").trim()) continue;
+      copies.push({ dateKey: dateKey, rowId: rowId, subject: source.subject, unit: source.unit, note: source.note });
     }
   }
-  return copied;
+  return copies;
+}
+
+function previewPreviousWeekLessons(state) {
+  return collectPreviousWeekCopies(state).map(function(copy) {
+    return { dateKey: copy.dateKey, rowId: copy.rowId, subject: copy.subject, unit: copy.unit };
+  });
+}
+
+function copyPreviousWeekLessons(state) {
+  const copies = collectPreviousWeekCopies(state);
+  copies.forEach(function(copy) {
+    const target = getCell(state, copy.dateKey, copy.rowId);
+    target.subject = copy.subject;
+    target.unit = copy.unit;
+    target.note = copy.note;
+    target.absent = false;
+    target.status = "normal";
+    target.originalSubject = "";
+  });
+  return copies.map(function(copy) { return { dateKey: copy.dateKey, rowId: copy.rowId }; });
+}
+
+// 時間割の反映先を、実際に変える前に数える（確認ダイアログの件数表示用）。
+function collectTimetableApplyTargets(state, template) {
+  const source = template && typeof template === "object" ? template : (state.timetable || {});
+  const targets = [];
+  getWeekDatesFromState(state).forEach(function(date) {
+    const dateKey = toISODate(date);
+    const day = date.getDay();
+    if (getAnnualHolidayForDate(state, dateKey)) return;
+    for (let period = 1; period <= state.settings.periodCount; period += 1) {
+      const rowId = "p" + period;
+      if (state.settings.visible[rowId] === false) continue;
+      const subject = source[day] && source[day][period] ? String(source[day][period]) : "";
+      if (!subject || !SUBJECTS.some(function(item) { return item.id === subject; })) continue;
+      const cell = getCell(state, dateKey, rowId);
+      if (cell.absent || cell.status !== "normal" || cell.subject) continue;
+      targets.push({ dateKey: dateKey, rowId: rowId, subject: subject });
+    }
+  });
+  return targets;
+}
+
+function previewTimetableApply(state, template) {
+  return collectTimetableApplyTargets(state, template);
+}
+
+function applyTimetableToWeekData(state, template) {
+  const targets = collectTimetableApplyTargets(state, template);
+  targets.forEach(function(target) {
+    getCell(state, target.dateKey, target.rowId).subject = target.subject;
+  });
+  return targets;
+}
+
+// 表示中の週に授業が1コマも入っていないか（空の週の導線表示用）。
+function isDisplayedWeekEmpty(state) {
+  const dates = getWeekDatesFromState(state);
+  for (const date of dates) {
+    const dateKey = toISODate(date);
+    if (getAnnualHolidayForDate(state, dateKey)) continue;
+    for (let period = 1; period <= state.settings.periodCount; period += 1) {
+      const rowId = "p" + period;
+      if (state.settings.visible[rowId] === false) continue;
+      const cell = getCell(state, dateKey, rowId);
+      if (cell.absent || cell.subject || String(cell.unit || "").trim()) return false;
+    }
+  }
+  return true;
 }
 
 function moveLessonToEmptySlot(state, sourceDateKey, sourceRowId, targetDateKey, targetRowId) {
@@ -505,7 +800,7 @@ function moveLessonToEmptySlot(state, sourceDateKey, sourceRowId, targetDateKey,
     return { ok: false, reason: "移動元に授業内容がありません。" };
   }
   const target = getCell(state, targetDateKey, targetRowId);
-  if (target.absent || target.subject || String(target.unit || "").trim() || String(target.note || "").trim()) {
+  if (target.absent || target.status !== "normal" || target.subject || String(target.unit || "").trim() || String(target.note || "").trim()) {
     return { ok: false, reason: "移動先は空いているコマを選んでください。既存の入力は変更していません。" };
   }
 
@@ -513,10 +808,14 @@ function moveLessonToEmptySlot(state, sourceDateKey, sourceRowId, targetDateKey,
   target.unit = source.unit;
   target.note = source.note;
   target.absent = false;
+  target.status = source.status === "transfer" ? "transfer" : "normal";
+  target.originalSubject = target.status === "transfer" ? (source.originalSubject || "") : "";
   source.subject = "";
   source.unit = "";
   source.note = "";
   source.absent = false;
+  source.status = "normal";
+  source.originalSubject = "";
   return { ok: true, sourceDateKey: sourceDateKey, sourceRowId: sourceRowId, targetDateKey: targetDateKey, targetRowId: targetRowId };
 }
 
@@ -557,21 +856,31 @@ function getAnnualEntriesForDate(state, dateKey) {
       return start && end && start <= target && target <= end;
     })
     .sort(function(a, b) {
-      if (a.kind !== b.kind) return a.kind === "holiday" ? -1 : 1;
+      const rank = { closure: 0, holiday: 1, event: 2 };
+      if (a.kind !== b.kind) return (rank[a.kind] ?? 2) - (rank[b.kind] ?? 2);
       return String(a.name).localeCompare(String(b.name), "ja");
     });
 }
 
+// 祝日（holiday）と休業（closure）はどちらも「その日は授業なし」として扱う。
 function getAnnualHolidayForDate(state, dateKey) {
   return getAnnualEntriesForDate(state, dateKey).find(function(entry) {
-    return entry.kind === "holiday";
+    return entry.kind === "holiday" || entry.kind === "closure";
+  }) || null;
+}
+
+function getAnnualClosureForDate(state, dateKey) {
+  return getAnnualEntriesForDate(state, dateKey).find(function(entry) {
+    return entry.kind === "closure";
   }) || null;
 }
 
 function getAnnualEventTextForDate(state, dateKey) {
   return getAnnualEntriesForDate(state, dateKey)
     .map(function(entry) {
-      return entry.kind === "holiday" ? entry.name + "（祝日）" : entry.name;
+      if (entry.kind === "holiday") return entry.name + "（祝日）";
+      if (entry.kind === "closure") return entry.name + "（休業）";
+      return entry.name;
     })
     .filter(Boolean)
     .join("\n");
@@ -584,9 +893,265 @@ function createAnnualEntry(data = {}) {
     id: String(data.id || ("annual-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8))),
     startDate,
     endDate: endDate < startDate ? startDate : endDate,
-    kind: data.kind === "holiday" ? "holiday" : "event",
+    kind: ["holiday", "closure"].includes(data.kind) ? data.kind : "event",
     name: String(data.name || "").trim()
   };
+}
+
+// ---- 時数管理（期首累計・学期別・ペース・予定/実施） ----
+
+function schoolYearOfDate(dateKey) {
+  const date = fromISODate(isValidISODate(dateKey) ? dateKey : toISODate(new Date()));
+  return date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
+}
+
+function isCountedSubject(state, subjectId) {
+  const subject = getSubject(subjectId);
+  if (!subject) return false;
+  const overrides = state && state.settings ? state.settings.countSubjects : null;
+  if (overrides && typeof overrides[subjectId] === "boolean") return overrides[subjectId];
+  return subject.countedDefault !== false;
+}
+
+// 学期区切りと年度終了日。未設定（空欄）の項目は表示中の週の年度から
+// 一般的な区切りを自動で使う（3学期制: 4/1・9/1・翌1/8、2学期制: 4/1・10/1、
+// 年度終了は翌3/31）。設定画面で変更した日付だけが保存される。
+function getTermConfig(state) {
+  const weekStart = state && state.meta && isValidISODate(state.meta.weekStart)
+    ? state.meta.weekStart : toISODate(getMonday());
+  const schoolYear = schoolYearOfDate(weekStart);
+  const yearStart = schoolYear + "-04-01";
+  const settings = (state && state.settings) || {};
+  const yearEnd = isValidISODate(settings.yearEndDate) && settings.yearEndDate >= yearStart
+    ? settings.yearEndDate : (schoolYear + 1) + "-03-31";
+  const system = String(settings.termSystem) === "2" ? "2" : "3";
+  const defaults = system === "2"
+    ? [yearStart, schoolYear + "-10-01"]
+    : [yearStart, schoolYear + "-09-01", (schoolYear + 1) + "-01-08"];
+  const labels = system === "2" ? ["前期", "後期"] : ["1学期", "2学期", "3学期"];
+  const saved = settings.termStarts || {};
+  let starts = defaults.map(function(fallback, index) {
+    const value = saved["term" + (index + 1)];
+    return isValidISODate(value) ? value : fallback;
+  });
+  const increasing = starts.every(function(value, index) {
+    return index === 0 || value > starts[index - 1];
+  });
+  // 前年度に設定した開始日が残っている場合は、その年度の初期値に戻す。
+  const stale = starts[0] < schoolYear + "-03-01" || starts[starts.length - 1] > yearEnd;
+  if (!increasing || stale) starts = defaults.slice();
+  const terms = starts.map(function(start, index) {
+    let end = yearEnd;
+    if (index + 1 < starts.length) {
+      const next = fromISODate(starts[index + 1]);
+      next.setDate(next.getDate() - 1);
+      end = toISODate(next);
+    }
+    return { id: "term" + (index + 1), label: labels[index], start: start, end: end };
+  });
+  return { system: system, schoolYear: schoolYear, yearStart: yearStart, yearEnd: yearEnd, terms: terms };
+}
+
+function getTermIndexForDate(state, dateKey) {
+  if (!isValidISODate(dateKey)) return -1;
+  const config = getTermConfig(state);
+  for (let i = config.terms.length - 1; i >= 0; i -= 1) {
+    if (dateKey >= config.terms[i].start) return i;
+  }
+  return 0;
+}
+
+// 期首累計の基準日。期首累計が1つも入っていない、または基準日が無い場合は
+// 二重計上防止の除外を行わず、現行どおり全コマを数える。
+function initialHoursCutoff(state) {
+  const settings = (state && state.settings) || {};
+  const initial = settings.initialHours || {};
+  const hasInitial = SUBJECTS.some(function(subject) { return Number(initial[subject.id]) > 0; });
+  if (!hasInitial || !isValidISODate(settings.initialHoursDate)) return "";
+  return settings.initialHoursDate;
+}
+
+function isCountableLessonCell(state, dateKey, rowId, cell) {
+  if (!cell || !cell.subject || cell.absent || cell.status === "absent") return false;
+  if (!isCountedSubject(state, cell.subject)) return false;
+  const date = fromISODate(dateKey);
+  if (!(state.settings.weekdays || [1, 2, 3, 4, 5]).includes(date.getDay())) return false;
+  const row = getRowDef(rowId, state);
+  if (!row || row.type !== "lesson") return false;
+  if (row.period > state.settings.periodCount) return false;
+  if (state.settings.visible[rowId] === false) return false;
+  if (getAnnualHolidayForDate(state, dateKey)) return false;
+  return true;
+}
+
+function eachCountableLesson(state, callback) {
+  Object.keys(state.cells || {}).sort().forEach(function(dateKey) {
+    if (!isValidISODate(dateKey)) return;
+    const day = state.cells[dateKey] && typeof state.cells[dateKey] === "object" ? state.cells[dateKey] : {};
+    for (let period = 1; period <= 8; period += 1) {
+      const rowId = "p" + period;
+      const cell = normalizeLessonCell(day[rowId]);
+      if (isCountableLessonCell(state, dateKey, rowId, cell)) callback(dateKey, cell);
+    }
+  });
+}
+
+// 期間内のコマ数（月集計など）。期首累計の基準日以前は二重計上防止のため除く。
+function countLessonsInRange(state, startDate, endDate) {
+  const counts = {};
+  if (!isValidISODate(startDate) || !isValidISODate(endDate) || startDate > endDate) return counts;
+  const cutoff = initialHoursCutoff(state);
+  eachCountableLesson(state, function(dateKey, cell) {
+    if (dateKey < startDate || dateKey > endDate) return;
+    if (cutoff && dateKey <= cutoff) return;
+    counts[cell.subject] = (counts[cell.subject] || 0) + 1;
+  });
+  return counts;
+}
+
+// 表示中の週のコマ数（その週の予定として数える。期首累計の除外はしない）。
+function countLessonsInWeek(state) {
+  const counts = {};
+  getWeekDatesFromState(state).forEach(function(date) {
+    const dateKey = toISODate(date);
+    for (let period = 1; period <= state.settings.periodCount; period += 1) {
+      const rowId = "p" + period;
+      const cell = getCell(state, dateKey, rowId);
+      if (isCountableLessonCell(state, dateKey, rowId, cell)) {
+        counts[cell.subject] = (counts[cell.subject] || 0) + 1;
+      }
+    }
+  });
+  return counts;
+}
+
+// 年度の時数まとめ。表示中の週より前＝実施、表示中の週以降＝予定。
+// 期首累計は実施に含め、基準日が属する学期に入れる。
+function summarizeAnnualHours(state) {
+  const config = getTermConfig(state);
+  const cutoff = initialHoursCutoff(state);
+  const weekStart = state.meta.weekStart;
+  const initial = (state.settings && state.settings.initialHours) || {};
+  const bySubject = {};
+  SUBJECTS.forEach(function(subject) {
+    bySubject[subject.id] = {
+      subject: subject.id,
+      counted: isCountedSubject(state, subject.id),
+      initial: Math.max(0, Number(initial[subject.id]) || 0),
+      done: 0,
+      planned: 0,
+      terms: config.terms.map(function() { return 0; })
+    };
+  });
+  SUBJECTS.forEach(function(subject) {
+    const entry = bySubject[subject.id];
+    if (!entry.counted || !entry.initial) return;
+    entry.done += entry.initial;
+    const baseDate = cutoff || config.yearStart;
+    let termIndex = getTermIndexForDate(state, baseDate);
+    if (termIndex < 0) termIndex = 0;
+    if (termIndex >= entry.terms.length) termIndex = entry.terms.length - 1;
+    entry.terms[termIndex] += entry.initial;
+  });
+  eachCountableLesson(state, function(dateKey, cell) {
+    if (dateKey < config.yearStart || dateKey > config.yearEnd) return;
+    if (cutoff && dateKey <= cutoff) return;
+    const entry = bySubject[cell.subject];
+    if (!entry) return;
+    if (dateKey < weekStart) entry.done += 1;
+    else entry.planned += 1;
+    const termIndex = getTermIndexForDate(state, dateKey);
+    if (termIndex >= 0 && termIndex < entry.terms.length) entry.terms[termIndex] += 1;
+  });
+  Object.keys(bySubject).forEach(function(subjectId) {
+    const entry = bySubject[subjectId];
+    entry.total = entry.done + entry.planned;
+  });
+  return {
+    config: config,
+    cutoff: cutoff,
+    currentTermIndex: getTermIndexForDate(state, weekStart),
+    bySubject: bySubject
+  };
+}
+
+function timetableWeeklyCounts(state) {
+  const counts = {};
+  const weekdays = state.settings.weekdays || [1, 2, 3, 4, 5];
+  weekdays.forEach(function(day) {
+    for (let period = 1; period <= state.settings.periodCount; period += 1) {
+      if (state.settings.visible["p" + period] === false) continue;
+      const subject = state.timetable && state.timetable[day] ? state.timetable[day][period] : "";
+      if (subject && getSubject(subject)) counts[subject] = (counts[subject] || 0) + 1;
+    }
+  });
+  return counts;
+}
+
+// 残りの授業週数：表示中の週の翌週から年度終了日までの週のうち、
+// 休業（長期休業）で表示曜日のすべてが休みになる週を除いた数。
+function remainingSchoolWeeks(state) {
+  const config = getTermConfig(state);
+  const weekdays = state.settings.weekdays && state.settings.weekdays.length
+    ? state.settings.weekdays : [1, 2, 3, 4, 5];
+  let weeks = 0;
+  const monday = fromISODate(state.meta.weekStart);
+  monday.setDate(monday.getDate() + 7);
+  while (toISODate(monday) <= config.yearEnd) {
+    const dates = getWeekDates(toISODate(monday), weekdays).map(toISODate)
+      .filter(function(dateKey) { return dateKey <= config.yearEnd; });
+    const allClosure = dates.length > 0 && dates.every(function(dateKey) {
+      return !!getAnnualClosureForDate(state, dateKey);
+    });
+    if (dates.length && !allClosure) weeks += 1;
+    monday.setDate(monday.getDate() + 7);
+  }
+  return weeks;
+}
+
+// 教科ごとのペース。残り時間は「予定込み見込み基準」（標準−見込み）。
+function paceForSubject(state, summary, subjectId, remainingWeeks, weeklyCounts) {
+  const target = state.settings.annualHours ? state.settings.annualHours[subjectId] : undefined;
+  const entry = summary.bySubject[subjectId];
+  if (target === undefined || target === null || !entry || !entry.counted) return null;
+  const remaining = target - entry.total;
+  const weekly = (weeklyCounts || timetableWeeklyCounts(state))[subjectId] || 0;
+  let perWeek = null;
+  let judgement;
+  if (remaining <= 0) {
+    perWeek = 0;
+    judgement = remaining === 0 ? "標準時数に到達" : "標準時数を超過";
+  } else if (remainingWeeks <= 0) {
+    judgement = "要調整（残りの授業週がありません）";
+  } else {
+    perWeek = remaining / remainingWeeks;
+    if (!weekly) judgement = "判定なし（時間割に登録がありません）";
+    else if (perWeek <= weekly) judgement = "順調";
+    else if (perWeek <= weekly * 1.2) judgement = "やや多め";
+    else judgement = "要調整";
+  }
+  return {
+    target: target,
+    remaining: remaining,
+    remainingWeeks: remainingWeeks,
+    perWeek: perWeek,
+    weeklyTimetable: weekly,
+    judgement: judgement
+  };
+}
+
+function getDayType(state, dateKey) {
+  return state && state.dayTypes ? String(state.dayTypes[dateKey] || "") : "";
+}
+
+function setDayType(state, dateKey, value) {
+  if (!isValidISODate(dateKey)) return;
+  if (!state.dayTypes || typeof state.dayTypes !== "object" || Array.isArray(state.dayTypes)) {
+    state.dayTypes = {};
+  }
+  const text = String(value || "").trim().slice(0, 20);
+  if (text) state.dayTypes[dateKey] = text;
+  else delete state.dayTypes[dateKey];
 }
 
 // ---- AI仮入力 ----
@@ -609,22 +1174,35 @@ function isPlainObjectValue(value) {
 }
 
 // AIの回答をそのまま貼れるよう、コードブロック記号や前後の文章を取り除く。
-function parseAIInputText(text) {
+// AI仮入力（オブジェクト）と年間単元（オブジェクト／配列）の両方で使う。
+function parseNamedJSONText(text, emptyMessage) {
   let source = String(text || "").trim();
-  if (!source) throw new Error("仮入力JSONが空です。AIの回答を貼り付けてください。");
+  if (!source) throw new Error(emptyMessage || "JSONが空です。AIの回答を貼り付けてください。");
   const fenced = source.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenced) source = fenced[1].trim();
-  const start = source.indexOf("{");
-  const end = source.lastIndexOf("}");
+  const objectStart = source.indexOf("{");
+  const arrayStart = source.indexOf("[");
+  let start = -1;
+  let end = -1;
+  if (arrayStart >= 0 && (objectStart < 0 || arrayStart < objectStart)) {
+    start = arrayStart;
+    end = source.lastIndexOf("]");
+  } else if (objectStart >= 0) {
+    start = objectStart;
+    end = source.lastIndexOf("}");
+  }
   if (start < 0 || end <= start) {
     throw new Error("JSONが見つかりません。{ から } までのJSONを貼り付けてください。");
   }
-  let data;
   try {
-    data = JSON.parse(source.slice(start, end + 1));
+    return JSON.parse(source.slice(start, end + 1));
   } catch (error) {
     throw new Error("JSONの形式が正しくありません（" + error.message + "）。カンマや引用符を確認してください。");
   }
+}
+
+function parseAIInputText(text) {
+  const data = parseNamedJSONText(text, "仮入力JSONが空です。AIの回答を貼り付けてください。");
   if (!isPlainObjectValue(data)) throw new Error("仮入力JSONは { } で囲まれたオブジェクトにしてください。");
   return data;
 }
@@ -798,10 +1376,22 @@ function applyAIInput(state, plan) {
   state.meta.weekStart = plan.weekStart;
   plan.lessons.forEach(function(lesson) {
     const cell = getCell(state, lesson.dateKey, "p" + lesson.period);
-    if (lesson.subject) cell.subject = lesson.subject;
     if (lesson.unit !== null) cell.unit = lesson.unit;
     if (lesson.note !== null) cell.note = lesson.note;
-    cell.absent = !!lesson.absent;
+    if (lesson.absent) {
+      // 教科が書かれていれば「元の教科」として保持する。
+      if (lesson.subject) cell.subject = lesson.subject;
+      cell.status = "normal";
+      applyLessonSubjectChoice(cell, "__absent__");
+    } else if (lesson.subject) {
+      cell.status = "normal";
+      cell.originalSubject = "";
+      applyLessonSubjectChoice(cell, lesson.subject);
+    } else {
+      cell.absent = false;
+      cell.status = "normal";
+      cell.originalSubject = "";
+    }
   });
   plan.texts.forEach(function(item) {
     const cell = getCell(state, item.dateKey, item.rowId);
@@ -814,6 +1404,122 @@ function applyAIInput(state, plan) {
     texts: plan.texts.length,
     notice: plan.notice !== null
   };
+}
+
+
+// AI仮入力の差分。反映前に「どこが変わるか」を一覧で見せるために使う。
+function describeLessonCell(cell) {
+  if (!cell || (!cell.absent && !cell.subject && !String(cell.unit || "").trim() && !String(cell.note || "").trim())) {
+    return "（空）";
+  }
+  const parts = [];
+  if (cell.absent) parts.push(lessonStatusLabel(cell) || "欠課");
+  else if (cell.subject) {
+    parts.push(cell.status === "transfer"
+      ? cell.subject + "（" + lessonStatusLabel(cell) + "）"
+      : cell.subject);
+  }
+  if (!cell.absent && String(cell.unit || "").trim()) parts.push("単元「" + cell.unit + "」");
+  if (String(cell.note || "").trim()) parts.push("メモ「" + cell.note + "」");
+  return parts.join("・") || "（空）";
+}
+
+function buildAIInputDiff(state, plan) {
+  const diff = [];
+  plan.lessons.forEach(function(lesson) {
+    const cell = getCell(state, lesson.dateKey, "p" + lesson.period);
+    const after = {
+      subject: lesson.subject || cell.subject || "",
+      unit: lesson.unit !== null ? lesson.unit : (cell.unit || ""),
+      note: lesson.note !== null ? lesson.note : (cell.note || ""),
+      absent: !!lesson.absent,
+      status: lesson.absent ? "absent" : "normal",
+      originalSubject: lesson.absent ? (lesson.subject || cell.subject || "") : ""
+    };
+    const beforeText = describeLessonCell(cell);
+    const afterText = describeLessonCell(after);
+    if (beforeText === afterText) return;
+    diff.push({
+      dateKey: lesson.dateKey,
+      label: formatAIInputDate(lesson.dateKey) + " " + lesson.period + "時間目",
+      before: beforeText,
+      after: afterText,
+      overwrite: beforeText !== "（空）"
+    });
+  });
+  plan.texts.forEach(function(item) {
+    const cell = getCell(state, item.dateKey, item.rowId);
+    const current = item.rowId === "leaving" ? (cell.time || "") : (cell.text || "");
+    if (String(current) === String(item.text)) return;
+    diff.push({
+      dateKey: item.dateKey,
+      label: formatAIInputDate(item.dateKey) + " " + item.label,
+      before: String(current).trim() ? String(current) : "（空）",
+      after: String(item.text).trim() ? String(item.text) : "（空）",
+      overwrite: String(current).trim() !== ""
+    });
+  });
+  if (plan.notice !== null) {
+    const currentNotice = getWeekNotice(state, plan.weekStart);
+    if (currentNotice !== plan.notice) {
+      diff.push({
+        dateKey: plan.weekStart,
+        label: "お知らせ",
+        before: currentNotice.trim() ? currentNotice : "（空）",
+        after: plan.notice.trim() ? plan.notice : "（空）",
+        overwrite: currentNotice.trim() !== ""
+      });
+    }
+  }
+  return diff;
+}
+
+// バックアップ（JSON書き出し）の促し判定。しつこく出さないよう、
+// 表示は保存・設定タブの中だけに留める前提の控えめな判定にする。
+function backupReminderStatus(state, now) {
+  const current = now && typeof now.getTime === "function" && Number.isFinite(now.getTime()) ? now : new Date();
+  const last = state.settings && isValidExportedAt(state.settings.lastExportedAt)
+    ? new Date(state.settings.lastExportedAt) : null;
+  if (!last) {
+    return { due: true, lastExportedAt: "", daysSince: null,
+      message: "まだJSONを書き出していません。端末を変えるとデータは自動では引き継がれないので、一度書き出しておくと安心です。" };
+  }
+  const daysSince = Math.floor((current.getTime() - last.getTime()) / 86400000);
+  const yearEndSoon = current.getMonth() === 2; // 3月は年度末
+  if (daysSince >= 30) {
+    return { due: true, lastExportedAt: state.settings.lastExportedAt, daysSince: daysSince,
+      message: "最後のJSON書き出しから" + daysSince + "日たっています。念のため書き出しておくと安心です。" };
+  }
+  if (yearEndSoon && daysSince >= 7) {
+    return { due: true, lastExportedAt: state.settings.lastExportedAt, daysSince: daysSince,
+      message: "年度末です。新しい年度を始める前に、JSONを書き出しておくと安心です。" };
+  }
+  return { due: false, lastExportedAt: state.settings.lastExportedAt, daysSince: daysSince, message: "" };
+}
+
+// 年度更新: 設定・時間割だけ引き継ぎ、週案・期首累計・年間単元・年間予定を空にする。
+// 学期区切りと年度終了日は新しい年度の初期値に戻す（空にすると自動計算される）。
+function buildNewSchoolYearState(state) {
+  const currentYear = schoolYearOfDate(state.meta.weekStart);
+  const nextApril = new Date(currentYear + 1, 3, 1);
+  // 4月1日を含む週の月曜は3月になることがあるため、4月1日以降の最初の月曜から始める。
+  const firstMonday = getMonday(nextApril);
+  if (firstMonday < nextApril) firstMonday.setDate(firstMonday.getDate() + 7);
+  const weekStart = toISODate(firstMonday);
+  const next = normalizeState(JSON.parse(JSON.stringify(state)));
+  next.meta.weekStart = weekStart;
+  next.meta.notices = {};
+  next.meta.notice = "";
+  next.cells = makeDateCells(weekStart);
+  next.dayTypes = {};
+  next.annualUnits = {};
+  next.calendar = { annual: [] };
+  next.settings.initialHours = {};
+  next.settings.initialHoursDate = "";
+  next.settings.termStarts = { term1: "", term2: "", term3: "" };
+  next.settings.yearEndDate = "";
+  next.settings.setupGuideSeen = true;
+  return normalizeState(next);
 }
 
 function buildAIInputExample(state) {
@@ -851,7 +1557,7 @@ function buildAIInputPrompt(state) {
     "",
     "形式は次のとおりです。項目名はこの日本語の名前をそのまま使ってください。",
     "- 「週の開始日」：週の月曜日の日付（YYYY-MM-DD）",
-    "- 「授業」：配列。各要素は {\"日付\": \"YYYY-MM-DD\", \"時間目\": 1, \"教科\": \"算数\", \"単元\": \"単元名\"} の形。欠課のコマは \"欠課\": true を付けます。メモは任意で \"メモ\" に書けます。",
+    "- 「授業」：配列。各要素は {\"日付\": \"YYYY-MM-DD\", \"時間目\": 1, \"教科\": \"算数\", \"単元\": \"単元名\"} の形。欠課のコマは \"欠課\": true を付け、元の教科が分かれば \"教科\" にも書いてください（欠課の記録として残ります）。メモは任意で \"メモ\" に書けます。",
     "- 「行事予定」「朝」「中休み」「昼①」「昼②」「持ち物」「下校」：それぞれ {\"日付\": \"内容\"} の形。下校は \"15:30\" のような時刻です。",
     "- 「お知らせ」：保護者向けのお知らせ文（文字列）",
     "- すべての項目は任意です。分からない項目は無理に埋めず、省略してください。",
@@ -866,6 +1572,320 @@ function buildAIInputPrompt(state) {
   ].join("\n");
 }
 
+
+// ---- 年間単元計画のAI取り込み ----
+// 教科書会社の年間指導計画データは同梱・配布しない。先生が自分の教科書の
+// 計画をAIに読ませて名前付き項目JSONにし、端末内に取り込む仕組みだけを用意する。
+// 目安の月はあくまで目安で、週案への自動配置はしない（候補と目安に徹する）。
+// 共有URLには含めない。JSON書き出し・読み込みには含める。
+const ANNUAL_UNITS_KEYS = ["教科", "単元"];
+const ANNUAL_UNIT_ITEM_KEYS = ["単元名", "目安の月", "時数"];
+
+function parseAnnualUnitsText(text) {
+  return parseNamedJSONText(text, "年間単元JSONが空です。AIの回答を貼り付けてください。");
+}
+
+function annualUnitsSubjectListLabel() {
+  return SUBJECTS.map(function(entry) { return entry.id; }).join("」「");
+}
+
+// 全項目を検証し、問題があれば一覧で返す。エラーがある場合は何も反映しない。
+// 1教科分のオブジェクトと、複数教科の配列の両方を受け付ける。
+function validateAnnualUnits(data) {
+  const errors = [];
+  const bySubject = new Map();
+  const entries = Array.isArray(data) ? data : [data];
+  if (!Array.isArray(data) && !isPlainObjectValue(data)) {
+    return { errors: ["年間単元JSONは { } のオブジェクトか、複数教科をまとめた [ ] の配列にしてください。"], plan: { subjects: [] } };
+  }
+  if (!entries.length) {
+    return { errors: ["年間単元JSONが空です。「教科」と「単元」を入れてください。"], plan: { subjects: [] } };
+  }
+
+  entries.forEach(function(entry, entryIndex) {
+    const where = entries.length > 1 ? (entryIndex + 1) + "件目" : "年間単元";
+    if (!isPlainObjectValue(entry)) {
+      errors.push(where + "：{ \"教科\": \"算数\", \"単元\": [...] } の形にしてください。");
+      return;
+    }
+    Object.keys(entry).forEach(function(key) {
+      if (!ANNUAL_UNITS_KEYS.includes(key)) {
+        errors.push(where + "：知らない項目「" + key + "」があります。使える項目は「教科」「単元」です。");
+      }
+    });
+    const subject = entry["教科"] === undefined ? "" : String(entry["教科"]).trim();
+    let subjectOk = true;
+    if (!subject) {
+      errors.push(where + "：「教科」がありません。使える教科は「" + annualUnitsSubjectListLabel() + "」です。");
+      subjectOk = false;
+    } else if (!SUBJECTS.some(function(item) { return item.id === subject; })) {
+      errors.push(where + "：教科「" + subject + "」は使えません。使える教科は「" +
+        annualUnitsSubjectListLabel() + "」です。");
+      subjectOk = false;
+    }
+    const label = subjectOk ? subject : where;
+    if (!Array.isArray(entry["単元"])) {
+      errors.push(label + "：「単元」は [ ] の配列にしてください。");
+      return;
+    }
+    if (!entry["単元"].length) {
+      errors.push(label + "：「単元」が空です。単元を1つ以上入れてください。");
+      return;
+    }
+    if (entry["単元"].length > 200) {
+      errors.push(label + "：「単元」が多すぎます（" + entry["単元"].length + "件）。200件までにしてください。");
+      return;
+    }
+    const units = subjectOk
+      ? (bySubject.get(subject) || bySubject.set(subject, []).get(subject))
+      : [];
+    entry["単元"].forEach(function(item, index) {
+      const itemWhere = label + "の単元" + (index + 1) + "件目";
+      if (!isPlainObjectValue(item)) {
+        errors.push(itemWhere + "：{ \"単元名\": \"...\", \"目安の月\": 11 } の形にしてください。");
+        return;
+      }
+      Object.keys(item).forEach(function(key) {
+        if (!ANNUAL_UNIT_ITEM_KEYS.includes(key)) {
+          errors.push(itemWhere + "：知らない項目「" + key + "」があります。使える項目は「単元名」「目安の月」「時数」です。");
+        }
+      });
+      const name = typeof item["単元名"] === "string" ? item["単元名"].trim() : "";
+      if (!name) {
+        errors.push(itemWhere + "：「単元名」がありません。文字列で書いてください。");
+      } else if (name.length > 100) {
+        errors.push(itemWhere + "：「単元名」が長すぎます（100文字まで）。");
+      }
+      const monthRaw = item["目安の月"];
+      const month = typeof monthRaw === "string" && /^\d{1,2}$/.test(monthRaw.trim())
+        ? Number(monthRaw.trim()) : monthRaw;
+      if (!Number.isInteger(month) || month < 1 || month > 12) {
+        errors.push(itemWhere + "：「目安の月」は4〜3の範囲の整数（月そのもの）にしてください（例：11）。");
+      }
+      let hours;
+      if (item["時数"] !== undefined && item["時数"] !== null && item["時数"] !== "") {
+        const rawHours = typeof item["時数"] === "string" && /^\d+(\.\d+)?$/.test(item["時数"].trim())
+          ? Number(item["時数"].trim()) : item["時数"];
+        if (typeof rawHours !== "number" || !Number.isFinite(rawHours) || rawHours <= 0 || rawHours > 500) {
+          errors.push(itemWhere + "：「時数」は1〜500の数にしてください。分からない場合は省略してください。");
+        } else {
+          hours = Math.round(rawHours * 10) / 10;
+        }
+      }
+      if (!subjectOk || !name || name.length > 100 ||
+          !Number.isInteger(month) || month < 1 || month > 12) return;
+      if (units.some(function(unit) { return unit.name === name && unit.month === month; })) {
+        errors.push(itemWhere + "：「" + name + "」（" + month + "月）が重複しています。");
+        return;
+      }
+      const unit = { name: name, month: month };
+      if (hours !== undefined) unit.hours = hours;
+      units.push(unit);
+    });
+  });
+
+  const subjects = [];
+  SUBJECTS.forEach(function(subject) {
+    const units = bySubject.get(subject.id);
+    if (!units || !units.length) return;
+    subjects.push({
+      subject: subject.id,
+      units: units
+        .map(function(unit, index) { return { unit: unit, index: index }; })
+        .sort(function(a, b) { return compareAnnualUnits(a.unit, b.unit) || a.index - b.index; })
+        .map(function(entry) { return entry.unit; })
+    });
+  });
+  if (!errors.length && !subjects.length) {
+    errors.push("取り込める単元がありません。「教科」と「単元」を確認してください。");
+  }
+  return { errors: errors, plan: { subjects: subjects } };
+}
+
+// すでに取り込まれている教科と単元数。再取り込みの確認に使う。
+function existingAnnualUnitSubjects(state, plan) {
+  const current = normalizeAnnualUnits(state && state.annualUnits);
+  return (plan.subjects || [])
+    .filter(function(entry) { return (current[entry.subject] || []).length > 0; })
+    .map(function(entry) {
+      return { subject: entry.subject, existing: current[entry.subject].length, incoming: entry.units.length };
+    });
+}
+
+// mode: "replace" は同じ教科を置き換え、"append" は重複しない単元だけ追加する。
+function applyAnnualUnits(state, plan, mode) {
+  if (!state.annualUnits || typeof state.annualUnits !== "object" || Array.isArray(state.annualUnits)) {
+    state.annualUnits = {};
+  }
+  let added = 0;
+  let skipped = 0;
+  (plan.subjects || []).forEach(function(entry) {
+    if (mode === "append" && Array.isArray(state.annualUnits[entry.subject])) {
+      const existing = state.annualUnits[entry.subject];
+      entry.units.forEach(function(unit) {
+        if (existing.some(function(item) { return item.name === unit.name && item.month === unit.month; })) {
+          skipped += 1;
+        } else {
+          existing.push({ ...unit });
+          added += 1;
+        }
+      });
+    } else {
+      state.annualUnits[entry.subject] = entry.units.map(function(unit) { return { ...unit }; });
+      added += entry.units.length;
+    }
+  });
+  state.annualUnits = normalizeAnnualUnits(state.annualUnits);
+  return {
+    subjects: (plan.subjects || []).map(function(entry) { return entry.subject; }),
+    units: added,
+    skipped: skipped,
+    mode: mode === "append" ? "append" : "replace"
+  };
+}
+
+function removeAnnualUnit(state, subject, name, month) {
+  const list = state && state.annualUnits ? state.annualUnits[subject] : null;
+  if (!Array.isArray(list)) return false;
+  const index = list.findIndex(function(unit) {
+    return unit.name === name && unit.month === Number(month);
+  });
+  if (index < 0) return false;
+  list.splice(index, 1);
+  if (!list.length) delete state.annualUnits[subject];
+  return true;
+}
+
+function removeAnnualUnitsSubject(state, subject) {
+  if (!state || !state.annualUnits || !Array.isArray(state.annualUnits[subject])) return 0;
+  const count = state.annualUnits[subject].length;
+  delete state.annualUnits[subject];
+  return count;
+}
+
+// 教科ごとの年間単元まとめ。単元の時数合計と年間標準時数の突き合わせに使う。
+function summarizeAnnualUnits(state) {
+  const current = normalizeAnnualUnits(state && state.annualUnits);
+  const targets = (state && state.settings && state.settings.annualHours) || {};
+  return SUBJECTS.filter(function(subject) { return current[subject.id]; })
+    .map(function(subject) {
+      const units = current[subject.id];
+      const withHours = units.filter(function(unit) { return unit.hours !== undefined; });
+      return {
+        subject: subject.id,
+        units: units,
+        count: units.length,
+        hoursTotal: Math.round(withHours.reduce(function(sum, unit) { return sum + unit.hours; }, 0) * 10) / 10,
+        hoursKnownCount: withHours.length,
+        target: Object.prototype.hasOwnProperty.call(targets, subject.id) ? targets[subject.id] : null
+      };
+    });
+}
+
+// 表示中の週の月。週表記（○月○週）と同じく木曜日の月で数える。
+function currentWeekMonth(state) {
+  const monday = fromISODate(state && state.meta && isValidISODate(state.meta.weekStart)
+    ? state.meta.weekStart : toISODate(getMonday()));
+  const thursday = new Date(monday);
+  thursday.setDate(monday.getDate() + 3);
+  return thursday.getMonth() + 1;
+}
+
+// 目安の月と表示中の週の関係。遅れを責める言い方はしない。
+function annualUnitMonthRelation(state, month) {
+  const diff = schoolMonthIndex(month) - schoolMonthIndex(currentWeekMonth(state));
+  if (diff === 0) return "current";
+  return diff > 0 ? "future" : "past";
+}
+
+// 単元名候補の優先順位。年間単元（表示中の月→前後の月→その他の月）を
+// 過去の入力より先に出す。教科が分かっている場合はその教科を優先する。
+function unitSuggestionsFor(state, subjectId) {
+  const current = normalizeAnnualUnits(state && state.annualUnits);
+  const monthIndex = schoolMonthIndex(currentWeekMonth(state));
+  const subject = SUBJECTS.some(function(item) { return item.id === subjectId; }) ? subjectId : "";
+  const seen = new Set();
+  const result = [];
+  function push(name) {
+    const text = String(name || "").trim();
+    if (!text || seen.has(text)) return;
+    seen.add(text);
+    result.push(text);
+  }
+  function annualTier(onlySubject, distance) {
+    SUBJECTS.forEach(function(entry) {
+      if (onlySubject && entry.id !== onlySubject) return;
+      (current[entry.id] || []).forEach(function(unit) {
+        const diff = Math.abs(schoolMonthIndex(unit.month) - monthIndex);
+        if (distance === 0 && diff !== 0) return;
+        if (distance === 1 && diff !== 1) return;
+        if (distance === 2 && diff <= 1) return;
+        push(unit.name);
+      });
+    });
+  }
+  if (subject) {
+    annualTier(subject, 0);
+    annualTier(subject, 1);
+    annualTier(subject, 2);
+    annualTier("", 0);
+    annualTier("", 1);
+    annualTier("", 2);
+  } else {
+    annualTier("", 0);
+    annualTier("", 1);
+    annualTier("", 2);
+  }
+  const past = new Set();
+  Object.keys((state && state.cells) || {}).forEach(function(dateKey) {
+    const day = state.cells[dateKey] || {};
+    for (let period = 1; period <= 8; period += 1) {
+      const cell = day["p" + period];
+      if (!cell || cell.absent || !String(cell.unit || "").trim()) continue;
+      // 教科が分かっている場合は、同じ教科で使った単元名だけを後ろに足す。
+      if (subject && cell.subject && cell.subject !== subject) continue;
+      past.add(String(cell.unit).trim());
+    }
+  });
+  Array.from(past).sort(function(a, b) { return a.localeCompare(b, "ja"); }).forEach(push);
+  return result;
+}
+
+function buildAnnualUnitsExample() {
+  return {
+    "教科": "算数",
+    "単元": [
+      { "単元名": "比例と反比例", "目安の月": 11, "時数": 16 },
+      { "単元名": "拡大図と縮図", "目安の月": 12, "時数": 10 }
+    ]
+  };
+}
+
+function buildAnnualUnitsPrompt(state) {
+  const example = JSON.stringify(buildAnnualUnitsExample(), null, 2);
+  const gradeClass = state && state.meta && state.meta.gradeClass
+    ? "（学級は " + state.meta.gradeClass + " です）" : "";
+  return [
+    "小学校の週案メーカーに読み込む「年間単元JSON」を作ってください" + gradeClass + "。",
+    "",
+    "私が使っている教科書の年間指導計画（教科書会社の年間指導計画のページやPDF）を添付します。その計画から、単元名・目安の月・時数だけを抜き出してください。計画に書かれていない単元や時数を、推測で足さないでください。",
+    "",
+    "形式は次のとおりです。項目名はこの日本語の名前をそのまま使ってください。",
+    "- 「教科」：教科名（下の使える教科名から1つ）",
+    "- 「単元」：配列。各要素は {\"単元名\": \"比例と反比例\", \"目安の月\": 11, \"時数\": 16} の形です。",
+    "- 「目安の月」：その単元を始める目安の月を、4〜3の範囲の整数で書いてください（例：11月なら 11、1月なら 1）。",
+    "- 「時数」：その単元の配当時数です。計画に書かれていない場合は省略してください。",
+    "- 複数教科をまとめる場合は、教科ごとのオブジェクトを [ ] の配列に入れてください。",
+    "",
+    "使える教科名は次のとおりです。これ以外の教科名は使わないでください。教科書の教科名が違う場合は、近いものに置き換えてください（例：「図画工作」は「図工」、「外国語活動・英語」は「外国語」、「特別の教科 道徳」は「道徳」）。",
+    SUBJECTS.map(function(subject) { return subject.id; }).join("、"),
+    "",
+    "記入例（1教科分）：",
+    example,
+    "",
+    "出力はJSONだけにしてください。説明文やコードブロックは付けないでください。"
+  ].join("\n");
+}
 
 window.WEEKLY_PLAN = {
   WEEKLY_PLAN_VERSION,
@@ -889,13 +1909,35 @@ window.WEEKLY_PLAN = {
   getCell,
   setCell,
   fillEmptyLessonSlots,
+  previewPreviousWeekLessons,
   copyPreviousWeekLessons,
+  previewTimetableApply,
+  applyTimetableToWeekData,
+  isDisplayedWeekEmpty,
   moveLessonToEmptySlot,
   removeCell,
   getVisibleRows,
   getSubject,
   getAnnualEntriesForDate,
   getAnnualHolidayForDate,
+  getAnnualClosureForDate,
+  applyLessonSubjectChoice,
+  setLessonStatus,
+  lessonStatusLabel,
+  normalizeLessonCell,
+  schoolYearOfDate,
+  isCountedSubject,
+  getTermConfig,
+  getTermIndexForDate,
+  initialHoursCutoff,
+  countLessonsInRange,
+  countLessonsInWeek,
+  summarizeAnnualHours,
+  timetableWeeklyCounts,
+  remainingSchoolWeeks,
+  paceForSubject,
+  getDayType,
+  setDayType,
   getAnnualEventTextForDate,
   getWeekNotice,
   setWeekNotice,
@@ -903,7 +1945,24 @@ window.WEEKLY_PLAN = {
   parseAIInputText,
   validateAIInput,
   countAIInputOverwrites,
+  buildAIInputDiff,
   applyAIInput,
+  backupReminderStatus,
+  buildNewSchoolYearState,
   buildAIInputExample,
-  buildAIInputPrompt
+  buildAIInputPrompt,
+  normalizeAnnualUnits,
+  schoolMonthIndex,
+  parseAnnualUnitsText,
+  validateAnnualUnits,
+  existingAnnualUnitSubjects,
+  applyAnnualUnits,
+  removeAnnualUnit,
+  removeAnnualUnitsSubject,
+  summarizeAnnualUnits,
+  currentWeekMonth,
+  annualUnitMonthRelation,
+  unitSuggestionsFor,
+  buildAnnualUnitsExample,
+  buildAnnualUnitsPrompt
 };

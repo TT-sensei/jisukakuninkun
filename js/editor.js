@@ -64,14 +64,10 @@ function updateInlineCellField(element) {
   const field = element.dataset.cellField;
   if (!field) return;
 
-  cell[field] = element.value;
-  if (field === "subject" && element.value === "__absent__") {
-    cell.absent = true;
-    cell.subject = "";
-    cell.unit = "";
-    cell.note = "";
-  } else if (field === "subject") {
-    cell.absent = false;
+  if (field === "subject") {
+    WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
+  } else {
+    cell[field] = element.value;
   }
   WEEKLY_STATE.queueSave();
 
@@ -93,19 +89,16 @@ function updateInlineSubject(element) {
   const rowId = cellEl.dataset.rowId;
   const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
 
-  if (element.value === "__absent__") {
-    cell.absent = true;
-    cell.subject = "";
-    cell.unit = "";
-    cell.note = "";
+  if (element.value === "__absent__" || element.value === "__transfer__") {
+    WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
     WEEKLY_STATE.queueSave();
-    // Absence changes the cell structure, so replace its editor with the read-only absence display.
+    // 状態が変わるとセルの形が変わるため、表と詳細を描き直して選択を保つ。
+    selectedCell = { dateKey: dateKey, rowId: rowId };
     renderAllWithSelection();
     return;
   }
 
-  cell.absent = false;
-  cell.subject = element.value;
+  WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
   WEEKLY_STATE.queueSave();
 
   // Update the print representation and counts in place; rebuilding the grid would interrupt entry.
@@ -115,6 +108,10 @@ function updateInlineSubject(element) {
 
   // Choosing a subject flows directly into unit entry, which is the common next step.
   const unitInput = cellEl.querySelector(".inline-unit");
+  if (unitInput) {
+    // 単元名候補を、選んだ教科の年間単元優先の候補に切り替える。
+    if (typeof unitInput.setAttribute === "function") unitInput.setAttribute("list", WEEKLY_RENDER.unitSuggestionListId(cell.subject));
+  }
   if (unitInput && typeof unitInput.focus === "function") {
     unitInput.focus();
     if (typeof unitInput.select === "function") unitInput.select();
@@ -129,15 +126,7 @@ function updateSelectedLessonField(field, value) {
   const choosingAbsence = field === "subject" && value === "__absent__";
 
   if (field === "subject") {
-    if (choosingAbsence) {
-      cell.absent = true;
-      cell.subject = "";
-      cell.unit = "";
-      cell.note = "";
-    } else {
-      cell.absent = false;
-      cell.subject = value;
-    }
+    WEEKLY_PLAN.applyLessonSubjectChoice(cell, value);
   } else {
     cell[field] = value;
   }
@@ -148,6 +137,10 @@ function updateSelectedLessonField(field, value) {
   if (cellEl) {
     const control = cellEl.querySelector('[data-cell-field="' + CSS.escape(field) + '"]');
     if (control) control.value = value;
+    if (field === "subject") {
+      const unitInput = cellEl.querySelector(".inline-unit");
+      if (unitInput && typeof unitInput.setAttribute === "function") unitInput.setAttribute("list", WEEKLY_RENDER.unitSuggestionListId(cell.subject));
+    }
     WEEKLY_RENDER.updatePrintLessonView(cellEl, cell);
   }
 
@@ -205,7 +198,7 @@ function copyUnitToSameSubject() {
     selectedCell.rowId
   );
 
-  if (!source.subject) {
+  if (source.absent || !source.subject) {
     alert("まず教科を選択してください。");
     return;
   }
@@ -267,14 +260,36 @@ function moveSelectedLesson() {
 }
 
 function copyPreviousWeekLessons() {
-  const copied = WEEKLY_PLAN.copyPreviousWeekLessons(WEEKLY_STATE.state);
-  if (!copied.length) {
+  const targets = WEEKLY_PLAN.previewPreviousWeekLessons(WEEKLY_STATE.state);
+  if (!targets.length) {
     alert("前週にコピーできる授業がないか、今週に空きコマがありません。既存の入力は変更していません。");
     return;
   }
+  if (!confirm("前週の授業を、今週の空いている" + targets.length + "コマへコピーします。\nすでに入力があるコマは上書きしません。実行しますか？")) {
+    setSaveStatus("前週コピーをキャンセルしました");
+    return;
+  }
+  const copied = WEEKLY_PLAN.copyPreviousWeekLessons(WEEKLY_STATE.state);
   WEEKLY_STATE.queueSave();
   renderAllWithSelection();
   setSaveStatus(copied.length + "コマに前週の授業をコピーしました");
+}
+
+function applyTimetableFromBulk() {
+  const state = WEEKLY_STATE.state;
+  const targets = WEEKLY_PLAN.previewTimetableApply(state, state.timetable);
+  if (!targets.length) {
+    alert("時間割から反映できる空きコマがありません。時間割が未登録か、今週のコマがすでに埋まっています。既存の入力は変更していません。");
+    return;
+  }
+  if (!confirm("登録した時間割の教科を、今週の空いている" + targets.length + "コマへ反映します。\nすでに入力があるコマは上書きしません。実行しますか？")) {
+    setSaveStatus("時間割の反映をキャンセルしました");
+    return;
+  }
+  const applied = WEEKLY_PLAN.applyTimetableToWeekData(state, state.timetable);
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  setSaveStatus("時間割を" + applied.length + "コマに反映しました");
 }
 
 function placeBulkUnit() {
@@ -531,8 +546,9 @@ function parseAnnualCSV(text) {
     if (!name) throw new Error((index + 2) + "行目：名称が空欄です。");
     let kind = "event";
     if (["祝日", "holiday"].includes(rawKind)) kind = "holiday";
+    else if (["休業", "長期休業", "closure"].includes(rawKind)) kind = "closure";
     else if (["", "行事", "event"].includes(rawKind)) kind = "event";
-    else throw new Error((index + 2) + "行目：種類は「行事」または「祝日」にしてください。");
+    else throw new Error((index + 2) + "行目：種類は「行事」「祝日」「休業」のいずれかにしてください。");
     return { startDate: startDate, endDate: endDate, kind: kind, name: name };
   });
 }
@@ -586,7 +602,7 @@ function serializeAnnualCSV(entries) {
     rows.push([
       entry.startDate || "",
       entry.endDate && entry.endDate !== entry.startDate ? entry.endDate : "",
-      entry.kind === "holiday" ? "祝日" : "行事",
+      entry.kind === "closure" ? "休業" : entry.kind === "holiday" ? "祝日" : "行事",
       entry.name || ""
     ]);
   });
@@ -648,7 +664,8 @@ function saveAnnualEntry(id) {
 
   const startDate = getField("startDate");
   const endDate = getField("endDate") || startDate;
-  const kind = getField("kind") === "holiday" ? "holiday" : "event";
+  const rawKind = getField("kind");
+  const kind = ["holiday", "closure"].includes(rawKind) ? rawKind : "event";
   const name = getField("name").trim();
 
   if (!startDate || !name) {
@@ -793,10 +810,10 @@ function removeCustomRow(rowId) {
   renderSettingsModalSafe();
 }
 
-function openSettingsModal() {
+function openSettingsModal(group) {
   const modal = document.getElementById("settingsModal");
   if (!modal) return;
-  WEEKLY_RENDER.renderSettingsModal(WEEKLY_STATE.state);
+  WEEKLY_RENDER.renderSettingsModal(WEEKLY_STATE.state, group);
   modal.classList.remove("hidden");
 }
 
@@ -847,6 +864,100 @@ function moveToAdjacentPlanCell(element, direction) {
   return true;
 }
 
+function dismissSetupGuide() {
+  WEEKLY_STATE.state.settings.setupGuideSeen = true;
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+}
+
+function showSetupGuide() {
+  WEEKLY_STATE.state.settings.setupGuideSeen = false;
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  const guide = document.querySelector(".setup-guide");
+  if (guide && typeof guide.scrollIntoView === "function") {
+    guide.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function startNewSchoolYear() {
+  const exportFirst = confirm(
+    "新しい年度を始めます。\n\n" +
+    "引き継ぐもの：時間割、表示・印刷の設定、年間標準時数、学校名・学級・先生名\n" +
+    "空にするもの：週案、期首累計、年間単元、年間予定、日課種別\n\n" +
+    "まず現在のデータをJSONで書き出しておくと安心です。書き出しますか？\n" +
+    "・OK → 書き出してから次へ進む\n・キャンセル → 書き出さずに次へ進む"
+  );
+  if (exportFirst && window.WEEKLY_FILE && WEEKLY_FILE.exportWeeklyPlan) {
+    WEEKLY_FILE.exportWeeklyPlan();
+  }
+  if (!confirm("本当に新しい年度を始めますか？\n現在の週案は空になります。書き出したJSONがあれば、読み込んで戻せます。")) {
+    setSaveStatus("年度更新をキャンセルしました");
+    return;
+  }
+  const next = WEEKLY_PLAN.buildNewSchoolYearState(WEEKLY_STATE.state);
+  selectedCell = null;
+  WEEKLY_STATE.replaceState(next, false);
+  renderAllWithSelection();
+  setSaveStatus("新しい年度を始めました");
+  alert("新しい年度を始めました。\n年間予定と祝日は、年間予定画面から登録し直してください。");
+}
+
+let pendingAIInputPlan = null;
+
+function closeAIInputDiffModal() {
+  pendingAIInputPlan = null;
+  const modal = document.getElementById("aiDiffModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function escapeDiffHTML(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+}
+
+function showAIInputDiffModal(plan, diff) {
+  const modal = document.getElementById("aiDiffModal");
+  const body = document.getElementById("aiDiffBody");
+  if (!modal || !body) return false;
+  pendingAIInputPlan = plan;
+  const overwrites = diff.filter(function(entry) { return entry.overwrite; }).length;
+  const weekMove = plan.weekStart !== WEEKLY_STATE.state.meta.weekStart
+    ? '<p class="ai-diff-note">仮入力の週（' + escapeDiffHTML(plan.weekStart) + '〜）へ移動して反映します。</p>'
+    : "";
+  body.innerHTML =
+    '<p class="ai-diff-summary">変わるのは' + diff.length + '件です' +
+    (overwrites ? '（うち' + overwrites + '件はすでに入力があるところを上書きします）' : '（上書きはありません）') +
+    '。内容を確認してから反映してください。</p>' + weekMove +
+    '<ul class="ai-diff-list">' +
+    diff.map(function(entry) {
+      return '<li class="ai-diff-item' + (entry.overwrite ? " is-overwrite" : "") + '">' +
+        '<span class="ai-diff-label">' + escapeDiffHTML(entry.label) +
+        (entry.overwrite ? '<small>上書き</small>' : '') + '</span>' +
+        '<span class="ai-diff-before">' + escapeDiffHTML(entry.before) + '</span>' +
+        '<span class="ai-diff-arrow" aria-hidden="true">→</span>' +
+        '<span class="ai-diff-after">' + escapeDiffHTML(entry.after) + '</span></li>';
+    }).join("") + '</ul>';
+  modal.classList.remove("hidden");
+  return true;
+}
+
+function applyPendingAIInput() {
+  if (!pendingAIInputPlan) return;
+  const plan = pendingAIInputPlan;
+  closeAIInputDiffModal();
+  const applied = WEEKLY_PLAN.applyAIInput(WEEKLY_STATE.state, plan);
+  WEEKLY_STATE.queueSave();
+  const textarea = document.getElementById("aiInputText");
+  if (textarea) textarea.value = "";
+  clearSelection();
+  const summary = "授業" + applied.lessons + "件・その他の行" + applied.texts + "件" +
+    (applied.notice ? "・お知らせ" : "") + "を反映しました";
+  setSaveStatus("AI仮入力を反映しました");
+  alert("AI仮入力を反映しました。\n" + summary + "。\n内容を確認して、必要なところを直してください。");
+}
+
 function importAIInputText(text) {
   let data;
   try {
@@ -863,28 +974,23 @@ function importAIInputText(text) {
     return { ok: false, errors: result.errors };
   }
   const plan = result.plan;
-  const overwrites = WEEKLY_PLAN.countAIInputOverwrites(state, plan);
-  const confirmLines = [];
-  if (plan.weekStart !== state.meta.weekStart) {
-    confirmLines.push("仮入力の週（" + plan.weekStart + "〜）へ移動して反映します。");
+  const diff = WEEKLY_PLAN.buildAIInputDiff(state, plan);
+  if (!diff.length) {
+    alert("仮入力の内容は、今の週案と同じでした。変更はありません。");
+    return { ok: true, applied: { lessons: 0, texts: 0, notice: false }, diff: diff };
   }
-  if (overwrites > 0) {
-    confirmLines.push("すでに入力がある" + overwrites + "件を上書きします。");
+  if (!showAIInputDiffModal(plan, diff)) {
+    // 差分モーダルが無い環境では、件数確認に落とす。
+    const overwrites = diff.filter(function(entry) { return entry.overwrite; }).length;
+    if (!confirm(diff.length + "件を変更します（上書き" + overwrites + "件）。続けますか？")) {
+      setSaveStatus("AI仮入力をキャンセルしました");
+      return { ok: false, cancelled: true, diff: diff };
+    }
+    pendingAIInputPlan = plan;
+    applyPendingAIInput();
+    return { ok: true, diff: diff };
   }
-  if (confirmLines.length && !confirm(confirmLines.join("\n") + "\n続けますか？")) {
-    setSaveStatus("AI仮入力をキャンセルしました");
-    return { ok: false, cancelled: true };
-  }
-  const applied = WEEKLY_PLAN.applyAIInput(state, plan);
-  WEEKLY_STATE.queueSave();
-  const textarea = document.getElementById("aiInputText");
-  if (textarea) textarea.value = "";
-  clearSelection();
-  const summary = "授業" + applied.lessons + "件・その他の行" + applied.texts + "件" +
-    (applied.notice ? "・お知らせ" : "") + "を反映しました";
-  setSaveStatus("AI仮入力を反映しました");
-  alert("AI仮入力を反映しました。\n" + summary + "。\n内容を確認して、必要なところを直してください。");
-  return { ok: true, applied: applied, overwrites: overwrites };
+  return { ok: true, pending: true, diff: diff };
 }
 
 async function handleAIInputFile(file) {
@@ -921,6 +1027,112 @@ function downloadAIInputExample() {
   const example = WEEKLY_PLAN.buildAIInputExample(WEEKLY_STATE.state);
   downloadText("AI仮入力の記入例.json", JSON.stringify(example, null, 2), "application/json;charset=utf-8");
   setSaveStatus("記入例を書き出しました");
+}
+
+function importAnnualUnitsText(text) {
+  let data;
+  try {
+    data = WEEKLY_PLAN.parseAnnualUnitsText(text);
+  } catch (error) {
+    alert("年間単元JSONを読み込めませんでした。\n理由：" + error.message + "\n取り込んでいる単元は変更していません。");
+    return { ok: false, errors: [error.message] };
+  }
+  const state = WEEKLY_STATE.state;
+  const result = WEEKLY_PLAN.validateAnnualUnits(data);
+  if (result.errors.length) {
+    alert("年間単元JSONに問題があるため、取り込んでいません。\n\n・" + result.errors.join("\n・") +
+      "\n\n直してから、もう一度取り込んでください。");
+    return { ok: false, errors: result.errors };
+  }
+  const plan = result.plan;
+  let mode = "replace";
+  const existing = WEEKLY_PLAN.existingAnnualUnitSubjects(state, plan);
+  if (existing.length) {
+    const detail = existing.map(function(entry) {
+      return entry.subject + "（すでに" + entry.existing + "単元 → 今回" + entry.incoming + "単元）";
+    }).join("、");
+    const replace = confirm(detail + "がすでに取り込まれています。\n\n" +
+      "取り込んだ内容で置き換えますか？\n" +
+      "・OK → 置き換える（その教科の既存の単元は消えます）\n" +
+      "・キャンセル → 次に「追加」を選べます");
+    if (!replace) {
+      const append = confirm("既存の単元を残して、重複しない単元だけを追加しますか？\n" +
+        "・OK → 追加する\n・キャンセル → 取り込みをやめる");
+      if (!append) {
+        setSaveStatus("年間単元の取り込みをキャンセルしました");
+        return { ok: false, cancelled: true };
+      }
+      mode = "append";
+    }
+  }
+  const applied = WEEKLY_PLAN.applyAnnualUnits(state, plan, mode);
+  WEEKLY_STATE.queueSave();
+  const textarea = document.getElementById("annualUnitsText");
+  if (textarea) textarea.value = "";
+  renderAllWithSelection();
+  const summary = applied.subjects.join("・") + "の単元" + applied.units + "件を" +
+    (applied.mode === "append" ? "追加しました" : "取り込みました") +
+    (applied.skipped ? "（重複する" + applied.skipped + "件は追加していません）" : "");
+  setSaveStatus("年間単元を取り込みました");
+  alert("年間単元を取り込みました。\n" + summary +
+    "。\n単元名の候補と「取り込んだ年間単元」の一覧で確認できます。");
+  return { ok: true, applied: applied };
+}
+
+async function handleAnnualUnitsFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    importAnnualUnitsText(text);
+  } catch (error) {
+    alert("年間単元JSONファイルを読み込めませんでした。文字コードとファイル形式を確認してください。");
+  } finally {
+    const input = document.getElementById("annualUnitsFile");
+    if (input) input.value = "";
+  }
+}
+
+async function copyAnnualUnitsPrompt() {
+  const prompt = WEEKLY_PLAN.buildAnnualUnitsPrompt(WEEKLY_STATE.state);
+  try {
+    await navigator.clipboard.writeText(prompt);
+    setSaveStatus("年間単元用の頼み方をコピーしました");
+    alert("年間単元用の頼み方をコピーしました。\n普段使っているAIに、教科書の年間指導計画のページやPDFと一緒に渡してください。返ってきたJSONをここに貼り付けると取り込めます。");
+  } catch (error) {
+    const textarea = document.getElementById("annualUnitsText");
+    if (textarea) {
+      textarea.value = prompt;
+      textarea.focus();
+      textarea.select();
+    }
+    alert("自動でコピーできなかったため、頼み方を入力欄に表示しました。選択してコピーしてください。");
+  }
+}
+
+function downloadAnnualUnitsExample() {
+  const example = WEEKLY_PLAN.buildAnnualUnitsExample();
+  downloadText("年間単元の記入例.json", JSON.stringify(example, null, 2), "application/json;charset=utf-8");
+  setSaveStatus("記入例を書き出しました");
+}
+
+function deleteAnnualUnit(subject, name, month) {
+  if (!confirm(subject + "「" + name + "」（" + month + "月の目安）を削除しますか？")) return;
+  if (WEEKLY_PLAN.removeAnnualUnit(WEEKLY_STATE.state, subject, name, month)) {
+    WEEKLY_STATE.queueSave();
+    renderAllWithSelection();
+    setSaveStatus("年間単元を削除しました");
+  }
+}
+
+function deleteAnnualUnitsSubject(subject) {
+  const list = WEEKLY_STATE.state.annualUnits && WEEKLY_STATE.state.annualUnits[subject];
+  const count = Array.isArray(list) ? list.length : 0;
+  if (!count) return;
+  if (!confirm(subject + "の年間単元" + count + "件をすべて削除しますか？\n週案に入力済みの単元名は消えません。")) return;
+  WEEKLY_PLAN.removeAnnualUnitsSubject(WEEKLY_STATE.state, subject);
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  setSaveStatus(subject + "の年間単元を削除しました");
 }
 
 function bindEditorEvents() {
@@ -1045,6 +1257,106 @@ function bindEditorEvents() {
       return;
     }
 
+    if (event.target.closest("#annualUnitsPromptCopy")) {
+      copyAnnualUnitsPrompt();
+      return;
+    }
+
+    if (event.target.closest("#annualUnitsExampleDownload")) {
+      downloadAnnualUnitsExample();
+      return;
+    }
+
+    if (event.target.closest("#annualUnitsApply")) {
+      const textarea = document.getElementById("annualUnitsText");
+      importAnnualUnitsText(textarea ? textarea.value : "");
+      return;
+    }
+
+    if (event.target.closest("#annualUnitsFileButton")) {
+      const input = document.getElementById("annualUnitsFile");
+      if (input) input.click();
+      return;
+    }
+
+    const annualUnitDelete = event.target.closest("[data-annual-unit-delete]");
+    if (annualUnitDelete) {
+      deleteAnnualUnit(
+        annualUnitDelete.dataset.annualUnitDelete,
+        annualUnitDelete.dataset.annualUnitName,
+        Number(annualUnitDelete.dataset.annualUnitMonth)
+      );
+      return;
+    }
+
+    const annualUnitsDeleteSubject = event.target.closest("[data-annual-units-delete-subject]");
+    if (annualUnitsDeleteSubject) {
+      deleteAnnualUnitsSubject(annualUnitsDeleteSubject.dataset.annualUnitsDeleteSubject);
+      return;
+    }
+
+    const setupStep = event.target.closest("[data-setup-step]");
+    if (setupStep) {
+      const step = setupStep.dataset.setupStep;
+      if (step === "timetable") {
+        if (window.WEEKLY_TIMETABLE && WEEKLY_TIMETABLE.renderTimetableModal) WEEKLY_TIMETABLE.renderTimetableModal();
+      } else if (step === "annual") {
+        openAnnualModal();
+      } else if (step === "hours") {
+        openSettingsModal("hours");
+      }
+      return;
+    }
+
+    if (event.target.closest("#setupGuideSkip")) {
+      dismissSetupGuide();
+      return;
+    }
+
+    if (event.target.closest("#setupGuideShow")) {
+      showSetupGuide();
+      return;
+    }
+
+    if (event.target.closest("#newSchoolYear")) {
+      startNewSchoolYear();
+      return;
+    }
+
+    if (event.target.closest("#emptyWeekTimetable")) {
+      applyTimetableFromBulk();
+      return;
+    }
+
+    if (event.target.closest("#emptyWeekCopyPrevious")) {
+      copyPreviousWeekLessons();
+      return;
+    }
+
+    if (event.target.closest("#bulkTimetableApply")) {
+      applyTimetableFromBulk();
+      return;
+    }
+
+    const settingsGroupTab = event.target.closest("[data-settings-group-tab]");
+    if (settingsGroupTab) {
+      WEEKLY_RENDER.renderSettingsModal(WEEKLY_STATE.state, settingsGroupTab.dataset.settingsGroupTab);
+      const dialog = document.getElementById("settingsContent");
+      if (dialog) dialog.scrollTop = 0;
+      return;
+    }
+
+    if (event.target.closest("#aiDiffApply")) {
+      applyPendingAIInput();
+      return;
+    }
+
+    if (event.target.closest("#aiDiffCancel, #aiDiffClose") || event.target.id === "aiDiffModal") {
+      closeAIInputDiffModal();
+      setSaveStatus("AI仮入力をキャンセルしました");
+      return;
+    }
+
     const rowMoveUp = event.target.closest("[data-row-move-up]");
     if (rowMoveUp) { moveRow(rowMoveUp.dataset.rowMoveUp, -1); return; }
 
@@ -1056,6 +1368,15 @@ function bindEditorEvents() {
 
     const rowRemove = event.target.closest("[data-row-remove]");
     if (rowRemove) { removeCustomRow(rowRemove.dataset.rowRemove); return; }
+
+    if (event.target.closest("#termReset")) {
+      WEEKLY_STATE.state.settings.termStarts = { term1: "", term2: "", term3: "" };
+      WEEKLY_STATE.state.settings.yearEndDate = "";
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      renderSettingsModalSafe();
+      return;
+    }
 
     if (event.target.closest("#settingsClose")) {
       closeSettingsModal();
@@ -1152,6 +1473,18 @@ function bindEditorEvents() {
       handleAIInputFile(file);
       return;
     }
+    if (target.id === "annualUnitsFile") {
+      const file = target.files && target.files[0];
+      handleAnnualUnitsFile(file);
+      return;
+    }
+    if (target.id === "bulkUnitSubject") {
+      const bulkUnitName = document.getElementById("bulkUnitName");
+      if (bulkUnitName) {
+        if (typeof bulkUnitName.setAttribute === "function") bulkUnitName.setAttribute("list", WEEKLY_RENDER.unitSuggestionListId(target.value));
+      }
+      return;
+    }
     if (target.id === "annualCSVInput") {
       const file = target.files && target.files[0];
       handleAnnualCSVFile(file);
@@ -1210,6 +1543,107 @@ function bindEditorEvents() {
       return;
     }
 
+    if (target.id === "sideStatus") {
+      if (!selectedCell || selectedCell.dateKey === "__week__") return;
+      const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId);
+      WEEKLY_PLAN.setLessonStatus(cell, target.value);
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.id === "sideOriginalSubject") {
+      if (!selectedCell || selectedCell.dateKey === "__week__") return;
+      const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId);
+      cell.originalSubject = WEEKLY_PLAN.SUBJECTS.some(function(item) { return item.id === target.value; })
+        ? target.value : "";
+      if (cell.status === "absent") cell.subject = cell.originalSubject;
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.classList && target.classList.contains("day-type-input")) {
+      WEEKLY_PLAN.setDayType(WEEKLY_STATE.state, target.dataset.dayTypeDate, target.value);
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.dataset.initialHours) {
+      const subject = target.dataset.initialHours;
+      const raw = target.value.trim();
+      if (!WEEKLY_PLAN.SUBJECTS.some(function(item) { return item.id === subject; })) return;
+      if (!WEEKLY_STATE.state.settings.initialHours || typeof WEEKLY_STATE.state.settings.initialHours !== "object") {
+        WEEKLY_STATE.state.settings.initialHours = {};
+      }
+      if (raw === "") {
+        delete WEEKLY_STATE.state.settings.initialHours[subject];
+      } else {
+        const hours = Number(raw);
+        if (!Number.isInteger(hours) || hours < 0 || hours > 2000) {
+          alert("0〜2000時間の整数で入力してください。");
+          target.value = WEEKLY_STATE.state.settings.initialHours[subject] === undefined ? "" : String(WEEKLY_STATE.state.settings.initialHours[subject]);
+          return;
+        }
+        if (hours === 0) delete WEEKLY_STATE.state.settings.initialHours[subject];
+        else WEEKLY_STATE.state.settings.initialHours[subject] = hours;
+        target.value = String(hours);
+      }
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.id === "initialHoursDate") {
+      WEEKLY_STATE.state.settings.initialHoursDate =
+        WEEKLY_PLAN.isValidISODate(target.value) ? target.value : "";
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.dataset.countSubject) {
+      const subject = target.dataset.countSubject;
+      if (!WEEKLY_PLAN.SUBJECTS.some(function(item) { return item.id === subject; })) return;
+      if (!WEEKLY_STATE.state.settings.countSubjects || typeof WEEKLY_STATE.state.settings.countSubjects !== "object") {
+        WEEKLY_STATE.state.settings.countSubjects = {};
+      }
+      WEEKLY_STATE.state.settings.countSubjects[subject] = !!target.checked;
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.name === "termSystem") {
+      WEEKLY_STATE.state.settings.termSystem = target.value === "2" ? "2" : "3";
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      renderSettingsModalSafe();
+      return;
+    }
+
+    if (target.dataset.termStart) {
+      if (!WEEKLY_STATE.state.settings.termStarts || typeof WEEKLY_STATE.state.settings.termStarts !== "object") {
+        WEEKLY_STATE.state.settings.termStarts = { term1: "", term2: "", term3: "" };
+      }
+      WEEKLY_STATE.state.settings.termStarts[target.dataset.termStart] =
+        WEEKLY_PLAN.isValidISODate(target.value) ? target.value : "";
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      renderSettingsModalSafe();
+      return;
+    }
+
+    if (target.id === "yearEndDate") {
+      WEEKLY_STATE.state.settings.yearEndDate =
+        WEEKLY_PLAN.isValidISODate(target.value) ? target.value : "";
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      renderSettingsModalSafe();
+      return;
+    }
+
     if (target.name === "printOrientation") {
       WEEKLY_STATE.state.settings.printOrientation = target.value;
       WEEKLY_STATE.queueSave();
@@ -1233,6 +1667,7 @@ function bindEditorEvents() {
 
 window.WEEKLY_EDITOR = {
   importAIInputText,
+  importAnnualUnitsText,
   parseAnnualCSV,
   serializeAnnualCSV,
   importAnnualCSVText,

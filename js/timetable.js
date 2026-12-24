@@ -12,9 +12,7 @@ function timetableValue(day, period) {
 
 function subjectOptions(selected) {
   return '<option value="">—</option>' +
-    WEEKLY_PLAN.SUBJECTS.filter(function(subject) {
-      return !["委員会", "クラブ", "行事"].includes(subject.id);
-    }).map(function(subject) {
+    WEEKLY_PLAN.SUBJECTS.map(function(subject) {
       return '<option value="' + escapeHTML(subject.id) + '"' +
         (selected === subject.id ? " selected" : "") + ">" +
         escapeHTML(subject.label) + "</option>";
@@ -52,7 +50,7 @@ function renderTimetableModal() {
     '<div class="timetable-dialog" role="dialog" aria-modal="true" aria-labelledby="timetableTitle">' +
       '<div class="timetable-head">' +
         '<div><span class="eyebrow">TIMETABLE</span><h2 id="timetableTitle">時間割登録</h2>' +
-        '<p>毎週くり返す教科だけ登録します。単元名や授業メモは週案側で入力できます。</p></div>' +
+        '<p>毎週くり返す教科だけ登録します。委員会・クラブ・行事も選べます（時数の集計対象は「週案の設定」で教科ごとに決められます）。単元名や授業メモは週案側で入力できます。</p></div>' +
         '<button type="button" class="ghost-button" id="timetableClose">閉じる</button>' +
       '</div>' +
       '<div class="timetable-note"><strong>現在の表示曜日：</strong> ' + escapeHTML(activeDays || "月〜金") +
@@ -124,33 +122,22 @@ function clearTimetableForm() {
 function applyTimetableToWeek() {
   const template = readTimetableForm();
   const state = WEEKLY_STATE.state;
+  const targets = WEEKLY_PLAN.previewTimetableApply(state, template);
 
-  if (!confirm("登録した時間割を今週の空いているコマへ反映します。すでに教科が入っているコマは上書きしません。")) {
+  if (!targets.length) {
+    alert("時間割から反映できる空きコマがありません。時間割が未登録か、今週のコマがすでに埋まっています。既存の入力は変更していません。");
+    return;
+  }
+  if (!confirm("登録した時間割の教科を、今週の空いている" + targets.length + "コマへ反映します。\nすでに入力があるコマは上書きしません。実行しますか？")) {
     return;
   }
 
-  WEEKLY_PLAN.getWeekDatesFromState(state).forEach(function(date) {
-    const dateKey = WEEKLY_PLAN.toISODate(date);
-    const day = date.getDay();
-    for (let period = 1; period <= state.settings.periodCount; period += 1) {
-      const rowId = "p" + period;
-      const subject = template[day] && template[day][period] ? template[day][period] : "";
-      if (!subject) continue;
-      if (WEEKLY_PLAN.getAnnualHolidayForDate(state, dateKey)) continue;
-
-      const cell = WEEKLY_PLAN.getCell(state, dateKey, rowId);
-      if (cell.absent) continue;
-      if (!cell.subject) {
-        cell.subject = subject;
-      }
-    }
-  });
-
+  const applied = WEEKLY_PLAN.applyTimetableToWeekData(state, template);
   state.timetable = template;
   WEEKLY_STATE.queueSave();
   closeTimetableModal();
   if (window.WEEKLY_EDITOR && WEEKLY_EDITOR.renderAllWithSelection) WEEKLY_EDITOR.renderAllWithSelection();
-  setSaveStatus("時間割を今週に反映しました");
+  setSaveStatus("時間割を" + applied.length + "コマに反映しました");
 }
 
 function bindTimetableEvents() {

@@ -796,3 +796,344 @@ body.share-view .action-group-primary #printButton {
   align-items: center;
   justify-content: center;
 }
+
+/* ===== 第3・4段階: 初回案内・空の週・設定タブ・差分確認・共有確認 ===== */
+.setup-guide {
+  background: #fff7e8;
+  border: 1px solid #f0dcb4;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.setup-guide-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.setup-guide h2 {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+}
+.setup-guide p {
+  margin: 8px 0 12px;
+  color: #5b5344;
+  line-height: 1.6;
+}
+.setup-guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.setup-guide-step {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid #e8dcc2;
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  min-height: 56px;
+}
+.setup-guide-step span {
+  grid-row: 1 / span 2;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #f2b544;
+  color: #ffffff;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.setup-guide-step strong {
+  font-size: 1rem;
+}
+.setup-guide-step small {
+  color: #6b6353;
+}
+.setup-guide-step:hover {
+  border-color: #e3c98d;
+}
+
+.empty-week-guide {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #eef6ff;
+  border: 1px solid #cfe3f7;
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.empty-week-guide strong {
+  display: block;
+  font-size: 1rem;
+}
+.empty-week-guide span {
+  color: #4c5a6a;
+  font-size: 0.92rem;
+}
+.empty-week-guide-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.empty-week-guide-actions button {
+  min-height: 44px;
+}
+
+/* 設定画面のセクション分割 */
+.settings-group-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+  position: sticky;
+  top: 0;
+  background: inherit;
+  padding: 6px 0;
+  z-index: 2;
+}
+.settings-group-tab {
+  border: 1px solid #d8dee8;
+  background: #ffffff;
+  border-radius: 999px;
+  padding: 9px 20px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+}
+.settings-group-tab.active {
+  background: #2f6fed;
+  border-color: #2f6fed;
+  color: #ffffff;
+}
+#settingsContent[data-active-settings-group="basic"] [data-settings-group]:not([data-settings-group="basic"]),
+#settingsContent[data-active-settings-group="display"] [data-settings-group]:not([data-settings-group="display"]),
+#settingsContent[data-active-settings-group="hours"] [data-settings-group]:not([data-settings-group="hours"]),
+#settingsContent[data-active-settings-group="print"] [data-settings-group]:not([data-settings-group="print"]) {
+  display: none;
+}
+
+/* 年間予定由来の行事は接頭辞ではなく小さな印で示す */
+.annual-derived-mark {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #8a6d1f;
+  background: #fdf0cd;
+  border-radius: 999px;
+  padding: 0 6px;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+
+/* バックアップ状況 */
+.backup-status {
+  background: #f2f7f2;
+  border: 1px solid #d5e5d5;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+.backup-status.backup-due {
+  background: #fff7e8;
+  border-color: #f0dcb4;
+}
+.backup-reminder {
+  display: block;
+  color: #7a5b12;
+  margin-top: 3px;
+}
+.dashboard-settings-actions {
+  margin-top: 10px;
+}
+
+/* AI仮入力の差分一覧 */
+.ai-diff-dialog {
+  max-width: 760px;
+}
+.ai-diff-body {
+  max-height: min(58vh, 560px);
+  overflow: auto;
+  padding-right: 2px;
+}
+.ai-diff-summary {
+  margin: 0 0 6px;
+  line-height: 1.7;
+}
+.ai-diff-note {
+  margin: 0 0 8px;
+  color: #7a5b12;
+}
+.ai-diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ai-diff-item {
+  display: grid;
+  grid-template-columns: 172px 1fr 24px 1fr;
+  gap: 8px;
+  align-items: start;
+  background: #f7faf7;
+  border: 1px solid #dde8dd;
+  border-radius: 12px;
+  padding: 9px 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ai-diff-item.is-overwrite {
+  background: #fff8ec;
+  border-color: #f0dcb4;
+}
+.ai-diff-label {
+  font-weight: 800;
+}
+.ai-diff-label small {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.72rem;
+  color: #8a5a00;
+  background: #ffe9bd;
+  border-radius: 999px;
+  padding: 1px 7px;
+  vertical-align: 2px;
+}
+.ai-diff-before {
+  color: #6b7280;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.ai-diff-after {
+  font-weight: 700;
+}
+.ai-diff-arrow {
+  text-align: center;
+  color: #9aa3b2;
+}
+
+/* 共有前確認 */
+.share-info {
+  background: #f6f9ff;
+  border: 1px solid #d7e4f7;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 0;
+  line-height: 1.65;
+}
+.share-info-title {
+  margin: 0 0 6px;
+  font-weight: 800;
+}
+.share-info-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.share-info-list li {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 10px;
+}
+.share-readonly,
+.share-length {
+  margin: 6px 0 0;
+  color: #46536a;
+}
+.share-warning {
+  margin: 6px 0 0;
+  color: #8a5a00;
+  font-weight: 700;
+}
+.share-url-field {
+  display: grid;
+  gap: 6px;
+}
+
+/* 狭い画面: 日付入力欄のはみ出し防止と表の横スクロール */
+.field input,
+.field select,
+.field textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+.form-grid,
+.annual-form-grid,
+.term-settings-grid,
+.initial-hours-grid,
+.annual-hours-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.settings-dialog,
+.ai-diff-dialog {
+  max-width: min(880px, calc(100vw - 24px));
+  box-sizing: border-box;
+}
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 900px) {
+  .weekly-table {
+    min-width: 680px;
+  }
+  .ai-diff-item {
+    grid-template-columns: 1fr;
+  }
+  .ai-diff-arrow {
+    display: none;
+  }
+  .empty-week-guide {
+    align-items: stretch;
+  }
+  .empty-week-guide-actions button {
+    flex: 1 1 auto;
+  }
+}
+@media (min-width: 901px) and (max-width: 1280px) {
+  /* タブレット横: プレビューと編集パネルが窮屈になりすぎない配分 */
+  .workspace {
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  }
+}
+
+/* 印刷: 案内類は出さない。2枚目へ流れる場合は行の境目で分ける */
+@media print {
+  .setup-guide,
+  .empty-week-guide,
+  .settings-group-tabs {
+    display: none !important;
+  }
+  .print-sheet h1,
+  .print-sheet .plan-heading {
+    break-after: avoid;
+  }
+  .weekly-table thead {
+    display: table-header-group;
+  }
+  .weekly-table tr {
+    break-inside: avoid;
+  }
+  .notice-box {
+    break-inside: auto;
+  }
+  .notice-box h3 {
+    break-after: avoid;
+  }
+}

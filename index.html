@@ -42,9 +42,7 @@
         <button id="newWeekButton" class="header-button subtle-destructive" type="button">週を空にする</button>
       </div>
       <div class="action-group action-group-data">
-        <span class="action-group-label">データ</span>
-        <button id="importButton" class="header-button" type="button">JSON読み込み</button>
-        <button id="exportButton" class="header-button" type="button">JSON保存</button>
+        <span class="action-group-label">共有</span>
         <button id="shareButton" class="header-button" type="button">共有</button>
         <input id="importInput" type="file" accept=".json,application/json" hidden>
       </div>
@@ -98,10 +96,30 @@
         </div>
         <button id="shareClose" class="ghost-button" type="button">閉じる</button>
       </div>
-      <p>共有URLには、現在の週案データを含めています。相手がURLを開くと、その内容を表示できます。</p>
-      <textarea id="shareURL" class="share-url" readonly></textarea>
+      <p>共有URLには、現在の週案データを含めています。相手がURLを開くと、その内容を表示できます。送る前に、含まれる内容を確認してください。</p>
+      <div id="shareInfo" class="share-info"></div>
+      <label class="field share-url-field"><span>共有URL（コピーボタンでコピーします）</span>
+      <textarea id="shareURL" class="share-url" readonly></textarea></label>
       <div class="dialog-actions">
         <button id="shareCopy" class="header-button primary" type="button">URLをコピー</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="aiDiffModal" class="settings-modal hidden" role="dialog" aria-modal="true" aria-labelledby="aiDiffTitle">
+    <div class="settings-dialog ai-diff-dialog">
+      <div class="settings-modal-head">
+        <div>
+          <span class="eyebrow">AI INPUT</span>
+          <h2 id="aiDiffTitle">AI仮入力の変更内容</h2>
+          <p>反映する前に、どこが変わるか確認してください。</p>
+        </div>
+        <button id="aiDiffClose" class="ghost-button" type="button">閉じる</button>
+      </div>
+      <div id="aiDiffBody" class="ai-diff-body"></div>
+      <div class="dialog-actions">
+        <button id="aiDiffCancel" class="ghost-button" type="button">キャンセル</button>
+        <button id="aiDiffApply" class="header-button primary" type="button">この内容で反映する</button>
       </div>
     </div>
   </div>

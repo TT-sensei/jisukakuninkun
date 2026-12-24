@@ -489,13 +489,15 @@ test("desktop-first workspace keeps core control IDs and loads its layout layer 
 
   assert.ok(html.indexOf('href="styles.css"') < html.indexOf('href="workspace.css"'));
   for (const id of ["prevWeek", "nextWeek", "todayButton", "annualButton", "timetableButton",
-    "openSettingsHeader", "newWeekButton", "importButton", "exportButton", "shareButton", "printButton"]) {
+    "openSettingsHeader", "newWeekButton", "shareButton", "printButton", "shareInfo", "aiDiffModal"]) {
     assert.match(html, new RegExp('id="' + id + '"'), "missing existing control " + id);
   }
   assert.match(styles, /grid-template-columns: minmax\(0, 2\.05fr\) minmax\(370px, \.95fr\)/);
   assert.match(styles, /max-width: 1250px/);
   assert.match(editor, /data-dashboard-tab/);
-  assert.match(app, /importGroup\.insertBefore\(button, importButton\)/);
+  // JSON保存・読み込みは保存・設定タブへ一本化し、ヘッダーには置かない
+  assert.doesNotMatch(html, /id="importButton"|id="exportButton"/);
+  assert.match(app, /shareGroup\.insertBefore\(button, shareButton\)/);
 });
 
 
@@ -1024,4 +1026,831 @@ test("AI input example validates and prompt embeds the current week and subjects
   assert.ok(prompt.includes("出力はJSONだけ"));
   assert.throws(() => plan.parseAIInputText("JSONはありません"), /JSONが見つかりません/);
   assert.throws(() => plan.parseAIInputText(""), /空です/);
+});
+
+
+test("initial hours prevent double counting and old JSON defaults to zero", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2026-12-21" },
+    settings: {
+      weekdays: [1, 2, 3, 4, 5], periodCount: 2, visible: { p1: true, p2: true },
+      annualHours: { "算数": 175 },
+      initialHours: { "算数": 100 },
+      initialHoursDate: "2026-12-18"
+    },
+    cells: {
+      "2026-12-17": { p1: { subject: "算数" } },
+      "2026-12-18": { p1: { subject: "算数" } },
+      "2026-12-21": { p1: { subject: "算数" } }
+    }
+  });
+  const entry = plan.summarizeAnnualHours(state).bySubject["算数"];
+  assert.equal(entry.initial, 100);
+  assert.equal(entry.done, 100, "基準日以前のコマは期首累計と二重計上しない");
+  assert.equal(entry.planned, 1);
+  assert.equal(entry.total, 101);
+  assert.deepEqual(Array.from(entry.terms), [0, 101, 0], "期首累計は基準日の学期に入る");
+
+  const old = plan.normalizeState({
+    version: 6, meta: { weekStart: "2026-12-21" }, settings: {},
+    cells: { "2026-12-21": { p1: { subject: "算数" } } }
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(old.settings.initialHours)), {});
+  assert.equal(old.settings.initialHoursDate, "");
+  assert.equal(old.settings.termSystem, "3");
+  assert.deepEqual(JSON.parse(JSON.stringify(old.dayTypes)), {});
+  assert.equal(plan.summarizeAnnualHours(old).bySubject["算数"].total, 1);
+});
+
+test("term config supports 3-term and 2-term systems with editable starts", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const base = {
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true } },
+    cells: {
+      "2026-05-11": { p1: { subject: "国語" } },
+      "2026-11-09": { p1: { subject: "国語" } },
+      "2027-02-08": { p1: { subject: "国語" } }
+    }
+  };
+  const three = plan.normalizeState(base);
+  const summary3 = plan.summarizeAnnualHours(three);
+  assert.deepEqual(Array.from(summary3.bySubject["国語"].terms), [1, 1, 1]);
+  assert.equal(summary3.currentTermIndex, 1);
+  assert.equal(summary3.config.yearEnd, "2027-03-31");
+
+  const two = plan.normalizeState({
+    ...base,
+    settings: { ...base.settings, termSystem: "2", termStarts: { term1: "2026-04-01", term2: "2026-10-15" }, yearEndDate: "2027-03-25" }
+  });
+  const summary2 = plan.summarizeAnnualHours(two);
+  assert.deepEqual(Array.from(summary2.config.terms, (term) => term.label), ["前期", "後期"]);
+  assert.deepEqual(Array.from(summary2.bySubject["国語"].terms), [1, 2]);
+  assert.equal(summary2.config.yearEnd, "2027-03-25");
+});
+
+test("done and planned hours split at the displayed week", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true } },
+    cells: {
+      "2026-12-14": { p1: { subject: "理科" } },
+      "2026-12-21": { p1: { subject: "理科" } },
+      "2027-01-11": { p1: { subject: "理科" } }
+    }
+  });
+  const entry = plan.summarizeAnnualHours(state).bySubject["理科"];
+  assert.equal(entry.done, 1);
+  assert.equal(entry.planned, 2, "表示中の週と将来の週は予定");
+  assert.equal(entry.total, 3);
+});
+
+test("pace uses remaining weeks excluding full closure weeks and timetable counts", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2027-03-01" },
+    settings: {
+      weekdays: [1, 2, 3, 4, 5], periodCount: 2, visible: { p1: true, p2: true },
+      annualHours: { "算数": 20 }
+    },
+    timetable: { 1: { 1: "算数" }, 2: { 1: "算数" }, 3: { 1: "算数" }, 4: { 1: "算数" } },
+    cells: { "2027-02-22": { p1: { subject: "算数" } } },
+    calendar: { annual: [
+      { id: "spring", startDate: "2027-03-15", endDate: "2027-03-19", kind: "closure", name: "春休み" },
+      { id: "one-day", startDate: "2027-03-10", endDate: "2027-03-10", kind: "closure", name: "臨時休業" }
+    ] }
+  });
+  // 翌週から3/31まで: 3/8, 3/15(休業で全曜日休み), 3/22, 3/29 の4週中3週
+  assert.equal(plan.remainingSchoolWeeks(state), 3);
+  const summary = plan.summarizeAnnualHours(state);
+  const pace = plan.paceForSubject(state, summary, "算数", 3, plan.timetableWeeklyCounts(state));
+  assert.equal(pace.remaining, 19);
+  assert.equal(pace.weeklyTimetable, 4);
+  assert.equal(pace.judgement, "要調整");
+
+  state.settings.annualHours["算数"] = 13;
+  const pace2 = plan.paceForSubject(state, summary, "算数", 3, plan.timetableWeeklyCounts(state));
+  assert.equal(pace2.judgement, "順調", "週4コマ必要 = 時間割どおり");
+  state.settings.annualHours["算数"] = 15;
+  const pace3 = plan.paceForSubject(state, summary, "算数", 3, plan.timetableWeeklyCounts(state));
+  assert.equal(pace3.judgement, "やや多め");
+  assert.equal(plan.paceForSubject(state, summary, "国語", 3, {}), null, "標準時数未登録は対象外");
+});
+
+test("absence keeps the original subject and old absence data still reads", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 2, visible: { p1: true, p2: true } },
+    cells: {
+      "2026-12-21": {
+        p1: { subject: "国語", unit: "物語", note: "行事のため", absent: false },
+        p2: { subject: "", unit: "", note: "", absent: true }
+      }
+    }
+  });
+  const cell = plan.getCell(state, "2026-12-21", "p1");
+  plan.applyLessonSubjectChoice(cell, "__absent__");
+  assert.equal(cell.status, "absent");
+  assert.equal(cell.originalSubject, "国語");
+  assert.equal(plan.lessonStatusLabel(cell), "欠課（国語）");
+  assert.equal(cell.note, "行事のため", "メモは欠課の理由として残る");
+  assert.equal(plan.countLessonsInWeek(state)["国語"], undefined, "欠課は時数に数えない");
+
+  const oldAbsent = plan.getCell(state, "2026-12-21", "p2");
+  assert.equal(oldAbsent.status, "absent");
+  assert.equal(plan.lessonStatusLabel(oldAbsent), "欠課", "元教科なしの旧データは「欠課」のみ");
+
+  plan.setLessonStatus(cell, "normal");
+  assert.equal(cell.subject, "国語", "通常に戻すと元の教科へ戻る");
+  assert.equal(cell.unit, "物語");
+});
+
+test("transfer lessons count toward the implemented subject", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true } },
+    cells: { "2026-12-21": { p1: { subject: "国語", unit: "物語" } } }
+  });
+  const cell = plan.getCell(state, "2026-12-21", "p1");
+  plan.applyLessonSubjectChoice(cell, "__transfer__");
+  assert.equal(cell.originalSubject, "国語");
+  plan.applyLessonSubjectChoice(cell, "算数");
+  assert.equal(cell.status, "transfer", "教科の選び直しは実施教科の変更");
+  assert.equal(cell.subject, "算数");
+  assert.equal(plan.lessonStatusLabel(cell), "振替（国語から）");
+  const counts = plan.countLessonsInWeek(state);
+  assert.equal(counts["算数"], 1);
+  assert.equal(counts["国語"], undefined);
+
+  const roundTrip = plan.normalizeState(JSON.parse(JSON.stringify(state)));
+  const restored = plan.getCell(roundTrip, "2026-12-21", "p1");
+  assert.equal(restored.status, "transfer");
+  assert.equal(restored.originalSubject, "国語");
+});
+
+test("closure annual entries behave like holidays and round-trip through CSV", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true } },
+    cells: { "2026-12-24": { p1: { subject: "算数" } } },
+    calendar: { annual: [
+      { id: "winter", startDate: "2026-12-24", endDate: "2027-01-07", kind: "closure", name: "冬休み" }
+    ] }
+  });
+  assert.equal(state.calendar.annual[0].kind, "closure");
+  assert.equal(plan.getAnnualHolidayForDate(state, "2026-12-24").name, "冬休み");
+  assert.equal(plan.countLessonsInWeek(state)["算数"], undefined, "休業日は数えない");
+  assert.match(plan.getAnnualEventTextForDate(state, "2026-12-24"), /冬休み（休業）/);
+
+  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  const csv = context.WEEKLY_EDITOR.serializeAnnualCSV(state.calendar.annual);
+  assert.match(csv, /休業/);
+  const parsed = context.WEEKLY_EDITOR.parseAnnualCSV(csv);
+  assert.equal(parsed[0].kind, "closure");
+  assert.equal(parsed[0].endDate, "2027-01-07");
+});
+
+test("committee club and event subjects are excluded from hours by default", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 3, visible: { p1: true, p2: true, p3: true } },
+    cells: {
+      "2026-12-21": {
+        p1: { subject: "委員会" },
+        p2: { subject: "クラブ" },
+        p3: { subject: "算数" }
+      }
+    }
+  });
+  assert.equal(plan.isCountedSubject(state, "委員会"), false);
+  assert.equal(plan.isCountedSubject(state, "算数"), true);
+  const counts = plan.countLessonsInWeek(state);
+  assert.equal(counts["委員会"], undefined);
+  assert.equal(counts["クラブ"], undefined);
+  assert.equal(counts["算数"], 1);
+
+  state.settings.countSubjects["委員会"] = true;
+  assert.equal(plan.countLessonsInWeek(state)["委員会"], 1, "設定で集計対象にできる");
+
+  const timetable = read("js/timetable.js");
+  assert.doesNotMatch(timetable, /!\[.委員会., .クラブ., .行事.\]\.includes/,
+    "時間割登録で委員会・クラブ・行事を選べる");
+});
+
+test("day types normalize, render in the event row, and survive JSON round-trip", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { event: true, p1: true } },
+    dayTypes: { "2026-12-22": "短縮日課", "bad-date": "午前授業", "2026-12-23": "  " },
+    cells: {}
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.dayTypes)), { "2026-12-22": "短縮日課" });
+  plan.setDayType(state, "2026-12-23", "午前授業");
+  assert.equal(plan.getDayType(state, "2026-12-23"), "午前授業");
+  plan.setDayType(state, "2026-12-23", "");
+  assert.equal(plan.getDayType(state, "2026-12-23"), "");
+
+  const preview = { innerHTML: "" };
+  const getElementById = context.document.getElementById.bind(context.document);
+  context.document.getElementById = (id) => id === "planPreview" ? preview : getElementById(id);
+  context.document.documentElement = { dataset: {}, style: { setProperty() {} } };
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  context.WEEKLY_RENDER.renderPreview(state);
+  assert.match(preview.innerHTML, /day-type-badge[^<]*<[^>]*>短縮日課|短縮日課/);
+  assert.ok(preview.innerHTML.includes("短縮日課"));
+});
+
+test("hours cards show done planned terms pace and definition", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {
+      weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true },
+      annualHours: { "算数": 175 },
+      initialHours: { "算数": 100 }, initialHoursDate: "2026-12-18"
+    },
+    timetable: { 1: { 1: "算数" }, 2: { 1: "算数" }, 3: { 1: "算数" }, 4: { 1: "算数" }, 5: { 1: "算数" } },
+    cells: { "2026-12-21": { p1: { subject: "算数" } } }
+  });
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const html = context.WEEKLY_RENDER.renderHoursCards(state);
+  assert.match(html, /年度累計（実施）100時間/);
+  assert.match(html, /予定込み見込み 101時間/);
+  assert.match(html, /残り（予定込み見込み基準）：<strong>あと 74時間<\/strong>/);
+  assert.match(html, /残り（実施基準）：あと 75時間/);
+  assert.match(html, /2学期 <strong>101<\/strong>/);
+  assert.match(html, /term-chip current/);
+  assert.match(html, /集計の定義/);
+  assert.match(html, /集計対象外：委員会・クラブ・行事/);
+});
+
+function makeAnnualUnitsEditorContext(state, confirmAnswers) {
+  const context = makeContext();
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  context.WEEKLY_STATE = { state, queueSave() {} };
+  context.setSaveStatus = function() {};
+  context.__alerts = [];
+  context.alert = function(message) { context.__alerts.push(String(message)); };
+  context.__confirmAnswers = (confirmAnswers || []).slice();
+  context.__confirmCalls = 0;
+  context.confirm = function() {
+    context.__confirmCalls += 1;
+    return context.__confirmAnswers.length ? context.__confirmAnswers.shift() : true;
+  };
+  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  return context;
+}
+
+test("annual units import parses fenced multi-subject JSON and summarizes hours against the target", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { annualHours: { "算数": 175 } },
+    cells: {}
+  });
+  const text = [
+    "年間単元を作りました。",
+    "```json",
+    JSON.stringify([
+      { "教科": "算数", "単元": [
+        { "単元名": "拡大図と縮図", "目安の月": 12, "時数": 10 },
+        { "単元名": "比例と反比例", "目安の月": 11, "時数": 16 },
+        { "単元名": "場合の数", "目安の月": 1 }
+      ] },
+      { "教科": "国語", "単元": [
+        { "単元名": "鳥獣戯画を読む", "目安の月": 12, "時数": 8 }
+      ] }
+    ]),
+    "```"
+  ].join("\n");
+
+  const result = plan.validateAnnualUnits(plan.parseAnnualUnitsText(text));
+  assert.equal(result.errors.length, 0);
+  const applied = plan.applyAnnualUnits(state, result.plan, "replace");
+  assert.equal(applied.units, 4);
+  // 目安の月順（年度の月順）に並ぶ
+  assert.deepEqual(
+    Array.from(state.annualUnits["算数"], (unit) => unit.name),
+    ["比例と反比例", "拡大図と縮図", "場合の数"]
+  );
+  const summary = plan.summarizeAnnualUnits(state);
+  const math = summary.find((entry) => entry.subject === "算数");
+  assert.equal(math.count, 3);
+  assert.equal(math.hoursTotal, 26);
+  assert.equal(math.hoursKnownCount, 2);
+  assert.equal(math.target, 175);
+
+  // 1教科分のオブジェクト形式も受け付ける
+  const single = plan.validateAnnualUnits({
+    "教科": "理科",
+    "単元": [{ "単元名": "てこのはたらき", "目安の月": 12, "時数": 9 }]
+  });
+  assert.equal(single.errors.length, 0);
+  assert.equal(single.plan.subjects[0].subject, "理科");
+});
+
+test("annual units validation lists every error and a failed import changes nothing", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const result = plan.validateAnnualUnits([
+    { "教科": "英語", "単元": [{ "単元名": "Unit 7", "目安の月": 12 }] },
+    { "教科": "算数", "単元": [
+      { "単元名": "比例と反比例", "目安の月": 13 },
+      { "単元名": "", "目安の月": 12 },
+      { "単元名": "拡大図と縮図", "目安の月": 12, "時数": -2 },
+      { "単元名": "場合の数", "目安の月": 1, "備考": "x" },
+      { "単元名": "場合の数", "目安の月": 1 }
+    ], "学年": 6 },
+    { "教科": "国語", "単元": [] }
+  ]);
+  assert.ok(result.errors.some((message) => message.includes("教科「英語」は使えません")));
+  assert.ok(result.errors.some((message) => message.includes("「目安の月」は4〜3の範囲")));
+  assert.ok(result.errors.some((message) => message.includes("「単元名」がありません")));
+  assert.ok(result.errors.some((message) => message.includes("「時数」は1〜500")));
+  assert.ok(result.errors.some((message) => message.includes("知らない項目「備考」")));
+  assert.ok(result.errors.some((message) => message.includes("知らない項目「学年」")));
+  assert.ok(result.errors.some((message) => message.includes("重複しています")));
+  assert.ok(result.errors.some((message) => message.includes("「単元」が空です")));
+
+  // 一部だけ正しくても、エラーがあれば既存の取り込みは変わらない
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: {},
+    annualUnits: { "算数": [{ name: "既存の単元", month: 12, hours: 5 }] }
+  });
+  const editor = makeAnnualUnitsEditorContext(state, []);
+  const imported = editor.WEEKLY_EDITOR.importAnnualUnitsText(JSON.stringify([
+    { "教科": "国語", "単元": [{ "単元名": "鳥獣戯画を読む", "目安の月": 12 }] },
+    { "教科": "算数", "単元": [{ "単元名": "比例と反比例", "目安の月": 13 }] }
+  ]));
+  assert.equal(imported.ok, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.annualUnits)), {
+    "算数": [{ name: "既存の単元", month: 12, hours: 5 }]
+  });
+});
+
+test("annual units re-import asks replace or append and can be cancelled", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: {}
+  });
+  const editor = makeAnnualUnitsEditorContext(state, []);
+  const first = editor.WEEKLY_EDITOR.importAnnualUnitsText(JSON.stringify({
+    "教科": "算数",
+    "単元": [
+      { "単元名": "比例と反比例", "目安の月": 11, "時数": 16 },
+      { "単元名": "拡大図と縮図", "目安の月": 12, "時数": 10 }
+    ]
+  }));
+  assert.equal(first.ok, true);
+  assert.equal(editor.__confirmCalls, 0, "first import needs no confirmation");
+
+  // 置き換え
+  editor.__confirmAnswers = [true];
+  const replaced = editor.WEEKLY_EDITOR.importAnnualUnitsText(JSON.stringify({
+    "教科": "算数",
+    "単元": [{ "単元名": "場合の数", "目安の月": 1, "時数": 8 }]
+  }));
+  assert.equal(replaced.ok, true);
+  assert.equal(replaced.applied.mode, "replace");
+  assert.deepEqual(Array.from(state.annualUnits["算数"], (unit) => unit.name), ["場合の数"]);
+
+  // 追加（重複は除く）
+  editor.__confirmAnswers = [false, true];
+  const appended = editor.WEEKLY_EDITOR.importAnnualUnitsText(JSON.stringify({
+    "教科": "算数",
+    "単元": [
+      { "単元名": "場合の数", "目安の月": 1, "時数": 8 },
+      { "単元名": "データの調べ方", "目安の月": 2, "時数": 10 }
+    ]
+  }));
+  assert.equal(appended.ok, true);
+  assert.equal(appended.applied.mode, "append");
+  assert.equal(appended.applied.units, 1);
+  assert.equal(appended.applied.skipped, 1);
+  assert.deepEqual(
+    Array.from(state.annualUnits["算数"], (unit) => unit.name),
+    ["場合の数", "データの調べ方"]
+  );
+
+  // キャンセル
+  editor.__confirmAnswers = [false, false];
+  const cancelled = editor.WEEKLY_EDITOR.importAnnualUnitsText(JSON.stringify({
+    "教科": "算数",
+    "単元": [{ "単元名": "比例と反比例", "目安の月": 11 }]
+  }));
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.cancelled, true);
+  assert.deepEqual(
+    Array.from(state.annualUnits["算数"], (unit) => unit.name),
+    ["場合の数", "データの調べ方"]
+  );
+});
+
+test("unit suggestions put the displayed month and subject annual units first", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: {
+      "2026-12-21": {
+        p1: { subject: "算数", unit: "過去の算数単元" },
+        p2: { subject: "国語", unit: "過去の国語単元" }
+      }
+    },
+    annualUnits: {
+      "算数": [
+        { name: "対称な図形", month: 4 },
+        { name: "比例と反比例", month: 11 },
+        { name: "拡大図と縮図", month: 12 },
+        { name: "場合の数", month: 1 }
+      ],
+      "国語": [
+        { name: "漢字の広場", month: 11 },
+        { name: "鳥獣戯画を読む", month: 12 }
+      ]
+    }
+  });
+
+  // 表示中の週は12月。算数の候補は12月→前後の月（11月・1月）→算数の他の月→他教科→過去の入力
+  assert.deepEqual(Array.from(context.WEEKLY_RENDER.collectUnitSuggestions(state, "算数")), [
+    "拡大図と縮図",
+    "比例と反比例",
+    "場合の数",
+    "対称な図形",
+    "鳥獣戯画を読む",
+    "漢字の広場",
+    "過去の算数単元"
+  ]);
+  // 教科を問わない候補も、表示中の月の単元が先頭に来る
+  const shared = Array.from(context.WEEKLY_RENDER.collectUnitSuggestions(state));
+  assert.deepEqual(shared.slice(0, 2), ["鳥獣戯画を読む", "拡大図と縮図"]);
+  assert.ok(shared.indexOf("拡大図と縮図") < shared.indexOf("過去の算数単元"));
+
+  // 教科ごとのdatalistが用意され、入力欄は教科に合った候補を指す
+  const lists = context.WEEKLY_RENDER.renderUnitSuggestionList(state);
+  assert.ok(lists.includes('id="unitSuggestions"'));
+  assert.ok(lists.includes('id="unitSuggestions-算数"'));
+  assert.equal(context.WEEKLY_RENDER.unitSuggestionListId("算数"), "unitSuggestions-算数");
+  assert.equal(context.WEEKLY_RENDER.unitSuggestionListId(""), "unitSuggestions");
+});
+
+test("annual units default to empty for old data, drop damaged entries, and round-trip through JSON", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const old = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: { "2026-12-21": {} }
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(old.annualUnits)), {});
+
+  const damaged = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: {},
+    annualUnits: {
+      "算数": [
+        { name: "", month: 12 },
+        { name: "月が不正", month: 13 },
+        { name: "拡大図と縮図", month: 12, hours: "x" },
+        { name: "拡大図と縮図", month: 12 },
+        null
+      ],
+      "英語": [{ name: "Unit 7", month: 12 }]
+    }
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(damaged.annualUnits)), {
+    "算数": [{ name: "拡大図と縮図", month: 12 }]
+  });
+
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: {},
+    annualUnits: { "算数": [{ name: "比例と反比例", month: 11, hours: 16 }] }
+  });
+  const roundTripped = plan.normalizeState(JSON.parse(JSON.stringify(state)));
+  assert.deepEqual(JSON.parse(JSON.stringify(roundTripped.annualUnits)), {
+    "算数": [{ name: "比例と反比例", month: 11, hours: 16 }]
+  });
+});
+
+test("shared URL never carries annual units and keeps the viewer's own units", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const local = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: { "2026-12-21": { p1: { subject: "算数", unit: "拡大図と縮図" } } },
+    annualUnits: { "算数": [{ name: "端末だけの年間単元", month: 12, hours: 10 }] }
+  });
+  context.localStorage.setItem("tt-sensei-weekly-plan-v2", JSON.stringify(local));
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/share.js"), context, { filename: "js/share.js" });
+
+  const shareURL = context.WEEKLY_SHARE.createShareURL();
+  const encoded = new URL(shareURL).hash.replace("#share-view=", "");
+  const decoded = Buffer.from(encoded.replaceAll("-", "+").replaceAll("_", "/"), "base64").toString("utf8");
+  assert.equal(decoded.includes("annualUnits"), false);
+  assert.equal(decoded.includes("端末だけの年間単元"), false);
+
+  context.location.hash = new URL(shareURL).hash;
+  assert.equal(context.WEEKLY_SHARE.loadShareStateFromURL(), "view");
+  assert.deepEqual(JSON.parse(JSON.stringify(context.WEEKLY_STATE.state.annualUnits)), {
+    "算数": [{ name: "端末だけの年間単元", month: 12, hours: 10 }]
+  });
+});
+
+test("annual units prompt and example are concrete and the list shows month relation and hours", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21", gradeClass: "6-1" },
+    settings: { annualHours: { "算数": 175 } },
+    cells: {},
+    annualUnits: {
+      "算数": [
+        { name: "比例と反比例", month: 11, hours: 16 },
+        { name: "拡大図と縮図", month: 12, hours: 10 },
+        { name: "場合の数", month: 1 }
+      ]
+    }
+  });
+
+  assert.equal(plan.validateAnnualUnits(plan.buildAnnualUnitsExample()).errors.length, 0);
+  const prompt = plan.buildAnnualUnitsPrompt(state);
+  assert.ok(prompt.includes("年間指導計画"));
+  assert.ok(prompt.includes("PDF"));
+  assert.ok(prompt.includes("単元名・目安の月・時数だけを抜き出して"));
+  assert.ok(prompt.includes("推測で足さないで"));
+  assert.ok(prompt.includes("外国語"));
+  assert.ok(prompt.includes('"目安の月": 11'));
+  assert.ok(prompt.includes("出力はJSONだけ"));
+
+  const list = context.WEEKLY_RENDER.renderAnnualUnitsList(state);
+  assert.ok(list.includes("表示中の週は12月"));
+  assert.ok(list.includes("今月の目安"));
+  assert.ok(list.includes("前の月の目安"));
+  assert.ok(list.includes("これからの目安"));
+  assert.ok(list.includes("単元の時数合計 26時間（時数が入っている2単元分）／年間標準時数 175時間（差 149時間）"));
+  assert.ok(list.includes('data-annual-unit-delete="算数"'));
+  assert.ok(list.includes('data-annual-units-delete-subject="算数"'));
+
+  const cards = context.WEEKLY_RENDER.renderHoursCards(state);
+  assert.ok(cards.includes("年間単元：3単元・単元の時数合計 26時間（時数が入っている2単元分）／年間標準時数 175時間（差 149時間）"));
+
+  // 削除（単元ごと・教科ごと）
+  assert.equal(plan.removeAnnualUnit(state, "算数", "場合の数", 1), true);
+  assert.equal(state.annualUnits["算数"].length, 2);
+  assert.equal(plan.removeAnnualUnitsSubject(state, "算数"), 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.annualUnits)), {});
+});
+
+test("setup guide shows only for a brand-new state, not for existing data", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  assert.equal(plan.defaultState().settings.setupGuideSeen, false);
+  assert.equal(plan.normalizeState({}).settings.setupGuideSeen, false);
+  const legacy = plan.normalizeState({
+    version: 6,
+    meta: { weekStart: "2026-12-21", school: "テスト小" },
+    settings: {},
+    cells: { "2026-12-21": { p1: { subject: "国語", unit: "漢字" } } }
+  });
+  assert.equal(legacy.settings.setupGuideSeen, true, "既存ユーザーに突然案内を出さない");
+  const seen = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { setupGuideSeen: false },
+    cells: {}
+  });
+  assert.equal(seen.settings.setupGuideSeen, false, "明示的に未表示ならそのまま");
+  assert.equal(plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { lastExportedAt: "not-a-date" },
+    cells: {}
+  }).settings.lastExportedAt, "");
+});
+
+test("preview counts for previous-week copy and timetable apply match the applied result", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { visible: { sat: false, sun: false } },
+    cells: {
+      "2026-12-14": { p1: { subject: "国語", unit: "漢字" }, p2: { subject: "算数", unit: "割合" } },
+      "2026-12-21": { p2: { subject: "理科", unit: "てこ" } }
+    }
+  });
+  const preview = plan.previewPreviousWeekLessons(state);
+  assert.equal(preview.length, 1, "埋まっているコマは対象外");
+  assert.equal(plan.isDisplayedWeekEmpty(state), false);
+  assert.equal(plan.copyPreviousWeekLessons(state).length, preview.length);
+
+  const empty = plan.normalizeState({ meta: { weekStart: "2026-12-21" }, settings: {}, cells: {} });
+  assert.equal(plan.isDisplayedWeekEmpty(empty), true);
+  const template = plan.makeTimetableTemplate();
+  template[1][1] = "国語";
+  template[1][2] = "算数";
+  template[2][1] = "体育";
+  const targets = plan.previewTimetableApply(empty, template);
+  assert.equal(targets.length, 3);
+  assert.equal(plan.applyTimetableToWeekData(empty, template).length, 3);
+  assert.equal(plan.previewTimetableApply(empty, template).length, 0, "反映後は対象なし");
+  assert.equal(plan.isDisplayedWeekEmpty(empty), false);
+});
+
+test("AI input diff lists before/after and flags overwrites", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: { "2026-12-21": { p1: { subject: "国語", unit: "漢字" } } }
+  });
+  plan.setWeekNotice(state, "古いお知らせ");
+  const result = plan.validateAIInput({
+    "週の開始日": "2026-12-21",
+    "授業": [
+      { "日付": "2026-12-21", "時間目": 1, "教科": "算数", "単元": "割合" },
+      { "日付": "2026-12-21", "時間目": 2, "教科": "理科", "単元": "てこ" }
+    ],
+    "お知らせ": "新しいお知らせ"
+  }, state);
+  assert.equal(result.errors.length, 0);
+  const diff = plan.buildAIInputDiff(state, result.plan);
+  assert.equal(diff.length, 3);
+  const first = diff.find((entry) => entry.label.includes("1時間目"));
+  assert.equal(first.overwrite, true);
+  assert.ok(first.before.includes("国語"));
+  assert.ok(first.after.includes("算数"));
+  const second = diff.find((entry) => entry.label.includes("2時間目"));
+  assert.equal(second.overwrite, false);
+  assert.equal(second.before, "（空）");
+  assert.equal(diff.find((entry) => entry.label === "お知らせ").overwrite, true);
+  // 同じ内容なら差分なし
+  plan.applyAIInput(state, result.plan);
+  assert.equal(plan.buildAIInputDiff(state, result.plan).length, 0);
+});
+
+test("backup reminder and new school year reset keep settings but clear data", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2027-03-15", school: "テスト小", grade: "6年1組", teacher: "先生" },
+    settings: {
+      annualHours: { "国語": 175 },
+      initialHours: { "国語": 100 },
+      initialHoursDate: "2026-09-01",
+      termStarts: { term1: "2026-04-01", term2: "2026-09-01", term3: "2027-01-08" },
+      yearEndDate: "2027-03-31",
+      lastExportedAt: "2027-01-01T00:00:00.000Z"
+    },
+    cells: { "2027-03-15": { p1: { subject: "国語", unit: "漢字" } } },
+    calendar: { annual: [{ id: "a", date: "2027-03-20", name: "卒業式", kind: "event" }] },
+    annualUnits: { "算数": [{ name: "割合", month: 11, hours: 10 }] },
+    timetable: { 1: { 1: "国語" } }
+  });
+  assert.equal(plan.backupReminderStatus(state, new Date("2027-01-20T00:00:00Z")).due, false);
+  assert.equal(plan.backupReminderStatus(state, new Date("2027-02-15T00:00:00Z")).due, true, "30日以上で促す");
+  const never = plan.normalizeState({ meta: { weekStart: "2027-03-15" }, settings: {}, cells: {} });
+  assert.equal(plan.backupReminderStatus(never, new Date("2027-03-15T00:00:00Z")).due, true);
+
+  const next = plan.buildNewSchoolYearState(state);
+  assert.equal(plan.schoolYearOfDate(next.meta.weekStart), 2027);
+  assert.equal(next.meta.school, "テスト小");
+  assert.equal(next.settings.annualHours["国語"], 175);
+  assert.equal(next.timetable[1][1], "国語");
+  assert.deepEqual(JSON.parse(JSON.stringify(next.settings.initialHours)), {});
+  assert.deepEqual(JSON.parse(JSON.stringify(next.annualUnits)), {});
+  assert.deepEqual(JSON.parse(JSON.stringify(next.calendar.annual)), []);
+  assert.equal(plan.isDisplayedWeekEmpty(next), true);
+  assert.equal(next.settings.setupGuideSeen, true);
+  const config = plan.getTermConfig(next);
+  assert.equal(config.schoolYear, 2027);
+  assert.equal(config.yearStart, "2027-04-01");
+});
+
+test("school year switches in April and hours split across the year boundary", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  assert.equal(plan.schoolYearOfDate("2027-03-31"), 2026);
+  assert.equal(plan.schoolYearOfDate("2027-04-01"), 2027);
+  const state = plan.normalizeState({
+    meta: { weekStart: "2027-03-29" },
+    settings: {},
+    cells: {
+      "2027-03-31": { p1: { subject: "国語", unit: "まとめ" } },
+      "2027-04-01": { p1: { subject: "国語", unit: "はじめ" }, p2: { subject: "算数", unit: "数" } }
+    }
+  });
+  assert.equal(plan.countLessonsInRange(state, "2026-04-01", "2027-03-31")["国語"], 1);
+  assert.equal(plan.countLessonsInRange(state, "2027-04-01", "2028-03-31")["国語"], 1);
+  assert.equal(plan.countLessonsInRange(state, "2027-04-01", "2028-03-31")["算数"], 1);
+  const dates = plan.getWeekDatesFromState(state).map((date) => plan.toISODate(date));
+  assert.ok(dates.includes("2027-03-29") && dates.includes("2027-04-02"), "年度をまたぐ週が取れる");
+});
+
+test("hundreds of annual entries and very long texts stay usable", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const annual = [];
+  for (let i = 0; i < 400; i += 1) {
+    const month = String((i % 12) + 1).padStart(2, "0");
+    const day = String((i % 28) + 1).padStart(2, "0");
+    annual.push({ id: "e" + i, date: "2026-" + month + "-" + day, name: "行事" + i, kind: i % 10 === 0 ? "holiday" : "event" });
+  }
+  const longUnit = "とても長い単元名".repeat(30);
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {},
+    cells: { "2026-12-21": { p1: { subject: "国語", unit: longUnit, note: "メモ".repeat(200) } } },
+    calendar: { annual }
+  });
+  assert.equal(state.calendar.annual.length, 400);
+  assert.ok(plan.getAnnualEntriesForDate(state, "2026-12-21").length >= 0);
+  assert.equal(plan.getCell(state, "2026-12-21", "p1").unit, longUnit);
+  const roundTrip = plan.normalizeState(JSON.parse(JSON.stringify(state)));
+  assert.equal(roundTrip.calendar.annual.length, 400);
+  assert.equal(roundTrip.settings.setupGuideSeen, true);
+});
+
+test("old-version JSON migrates with defaults for new fields", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const old = {
+    version: 2,
+    meta: { weekStart: "2025-04-07", school: "旧小学校", grade: "5年2組", teacher: "旧先生", notice: "旧お知らせ" },
+    settings: { periodCount: 6, printOrientation: "landscape" },
+    cells: { "2025-04-07": { p1: { subject: "算数", unit: "整数" }, event: { text: "始業式" } } },
+    timetable: { 1: { 1: "算数" } },
+    calendar: { annual: [{ id: "x", date: "2025-04-08", name: "入学式", kind: "event" }] }
+  };
+  const state = plan.normalizeState(old);
+  assert.equal(state.meta.school, "旧小学校");
+  assert.equal(plan.getWeekNotice(state), "旧お知らせ");
+  assert.equal(plan.getCell(state, "2025-04-07", "p1").subject, "算数");
+  assert.equal(state.settings.setupGuideSeen, true);
+  assert.equal(state.settings.lastExportedAt, "");
+  assert.deepEqual(JSON.parse(JSON.stringify(state.annualUnits)), {});
+  assert.deepEqual(JSON.parse(JSON.stringify(state.dayTypes)), {});
+  assert.equal(state.settings.printOrientation, "landscape");
+});
+
+test("share confirmation, settings sections and print safeguards are wired", () => {
+  const html = read("index.html");
+  const share = read("js/share.js");
+  const render = read("js/render.js");
+  const editor = read("js/editor.js");
+  const styles = read("workspace.css");
+  assert.match(html, /id="shareInfo"/);
+  assert.match(html, /id="aiDiffApply"/);
+  assert.match(share, /openShareConfirm/);
+  assert.match(share, /読み取り専用/);
+  assert.match(share, /URLの長さ/);
+  assert.match(share, /delete sharedSettings\.lastExportedAt/);
+  // 生成時の自動コピーはしない（コピーは明示ボタンだけ）
+  const openShare = share.slice(share.indexOf("function openShareConfirm"), share.indexOf("function copyShareURL"));
+  assert.doesNotMatch(openShare, /clipboard|execCommand/);
+  for (const group of ["basic", "display", "hours", "print"]) {
+    assert.match(render, new RegExp('data-settings-group="' + group + '"'));
+  }
+  assert.match(render, /setup-guide-step/);
+  assert.match(render, /empty-week-guide/);
+  assert.match(render, /bulkTimetableApply/);
+  assert.match(render, /annual-derived-mark/);
+  assert.doesNotMatch(render, /年間予定：/);
+  assert.match(editor, /buildAIInputDiff/);
+  assert.match(editor, /previewPreviousWeekLessons/);
+  assert.match(styles, /settings-group-tab\.active/);
+  assert.match(styles, /break-inside: avoid/);
+  assert.match(styles, /\.setup-guide-step span/);
 });
