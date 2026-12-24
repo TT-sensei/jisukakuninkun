@@ -45,14 +45,18 @@ function makeContext() {
     document,
     navigator: {},
     CustomEvent: function CustomEvent(type) { this.type = type; },
-    addEventListener() {},
-    dispatchEvent() {},
+    addEventListener(type, handler) {
+      (context.__listeners[type] = context.__listeners[type] || []).push(handler);
+    },
+    dispatchEvent(event) { context.__dispatched.push(event.type); },
     alert() {},
     confirm() { return true; },
     setTimeout,
     clearTimeout,
     __values: values,
     __writes: writes,
+    __listeners: {},
+    __dispatched: [],
     __classes: classes,
     __saveStatus: saveStatus
   };
@@ -1899,4 +1903,102 @@ test("share confirmation, settings sections and print safeguards are wired", () 
   assert.match(styles, /settings-group-tab\.active/);
   assert.match(styles, /break-inside: avoid/);
   assert.match(styles, /\.setup-guide-step span/);
+});
+
+test("shared URL never carries lesson notes, absence reasons or hour settings", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const local = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: {
+      annualHours: { "国語": 175 },
+      initialHours: { "国語": 80 },
+      initialHoursDate: "2026-12-01"
+    },
+    cells: {
+      "2026-12-21": { p1: { subject: "国語", unit: "漢字", note: "秘密の授業メモ" } },
+      "2026-12-22": {
+        p2: { subject: "算数", status: "absent", absent: true, originalSubject: "算数", note: "欠課の理由メモ" }
+      }
+    }
+  });
+  context.localStorage.setItem("tt-sensei-weekly-plan-v2", JSON.stringify(local));
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/share.js"), context, { filename: "js/share.js" });
+
+  const shareURL = context.WEEKLY_SHARE.createShareURL();
+  const encoded = new URL(shareURL).hash.replace("#share-view=", "");
+  const decoded = Buffer.from(encoded.replaceAll("-", "+").replaceAll("_", "/"), "base64").toString("utf8");
+  assert.equal(decoded.includes("秘密の授業メモ"), false);
+  assert.equal(decoded.includes("欠課の理由メモ"), false);
+  const payload = JSON.parse(decoded);
+  assert.equal("note" in payload.cells["2026-12-21"].p1, false);
+  assert.equal("note" in payload.cells["2026-12-22"].p2, false);
+  assert.equal(payload.cells["2026-12-21"].p1.unit, "漢字");
+  assert.equal("annualHours" in payload.settings, false);
+  assert.equal("initialHours" in payload.settings, false);
+  assert.equal("initialHoursDate" in payload.settings, false);
+
+  // 端末側のメモ・時数設定は消えない
+  const state = context.WEEKLY_STATE.state;
+  assert.equal(plan.getCell(state, "2026-12-21", "p1").note, "秘密の授業メモ");
+  assert.equal(state.settings.annualHours["国語"], 175);
+
+  // 旧形式（メモ・時数入り）の共有URLも今までどおり開ける
+  const legacy = JSON.parse(decoded);
+  legacy.cells["2026-12-21"].p1.note = "旧URLのメモ";
+  legacy.settings.annualHours = { "国語": 175 };
+  const legacyEncoded = Buffer.from(JSON.stringify(legacy), "utf8").toString("base64")
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  context.location.hash = "#share-view=" + legacyEncoded;
+  assert.equal(context.WEEKLY_SHARE.loadShareStateFromURL(), "view");
+  assert.equal(plan.getCell(context.WEEKLY_STATE.state, "2026-12-21", "p1").unit, "漢字");
+});
+
+test("a save in another tab is imported instead of being overwritten", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const local = plan.normalizeState({
+    meta: { weekStart: "2026-12-28", schoolName: "", teacherName: "" },
+    settings: {},
+    cells: {}
+  });
+  context.localStorage.setItem("tt-sensei-weekly-plan-v2", JSON.stringify(local));
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+
+  const handlers = context.__listeners.storage || [];
+  assert.equal(handlers.length, 1);
+
+  // 別タブが学校名を保存した想定
+  const otherTab = JSON.parse(JSON.stringify(local));
+  otherTab.meta.weekStart = "2026-12-21";
+  otherTab.meta.schoolName = "別タブで入力した学校名";
+  const event = {
+    key: "tt-sensei-weekly-plan-v2",
+    newValue: JSON.stringify(otherTab)
+  };
+  handlers.forEach((handler) => handler(event));
+  assert.equal(context.WEEKLY_STATE.state.meta.schoolName, "別タブで入力した学校名");
+  // 見ている週はそのまま
+  assert.equal(context.WEEKLY_STATE.state.meta.weekStart, "2026-12-28");
+  assert.ok(context.__dispatched.includes("weekly-plan:state"));
+
+  // このタブで保存しても別タブの入力が消えない
+  context.WEEKLY_STATE.state.meta.teacherName = "このタブの先生";
+  context.WEEKLY_STATE.saveLocalState();
+  const stored = JSON.parse(context.__values.get("tt-sensei-weekly-plan-v2"));
+  assert.equal(stored.meta.schoolName, "別タブで入力した学校名");
+  assert.equal(stored.meta.teacherName, "このタブの先生");
+
+  // 編集中（保存待ちの間）は取り込まず、入力を消さない
+  context.WEEKLY_STATE.state.meta.teacherName = "編集中の名前";
+  context.WEEKLY_STATE.queueSave();
+  const newer = JSON.parse(JSON.stringify(otherTab));
+  newer.meta.schoolName = "さらに新しい学校名";
+  handlers.forEach((handler) => handler({
+    key: "tt-sensei-weekly-plan-v2",
+    newValue: JSON.stringify(newer)
+  }));
+  assert.equal(context.WEEKLY_STATE.state.meta.teacherName, "編集中の名前");
+  assert.equal(context.WEEKLY_STATE.state.meta.schoolName, "別タブで入力した学校名");
 });

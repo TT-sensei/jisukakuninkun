@@ -84,6 +84,19 @@ function flushPendingSave() {
 if (typeof window !== "undefined" && window.addEventListener) {
   // Flush the debounce timer when mobile browsers suspend or close the page.
   window.addEventListener("pagehide", flushPendingSave);
+  // 別のタブの保存を取り込み、古い内容で上書きしないようにする。
+  window.addEventListener("storage", function(event) {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    if (persistenceSuspended || saveTimer !== null) return;
+    try {
+      const next = WEEKLY_PLAN.normalizeState(JSON.parse(event.newValue));
+      next.meta.weekStart = appState.meta.weekStart; // 見ている週はそのまま
+      appState = next;
+      window.dispatchEvent(new CustomEvent("weekly-plan:state"));
+    } catch (error) {
+      console.warn("別のタブの保存内容を読み込めませんでした", error);
+    }
+  });
 }
 
 function setSaveStatus(text) {

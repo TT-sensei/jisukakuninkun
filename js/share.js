@@ -3,7 +3,13 @@ function buildSharePayload() {
   const weekKeys = {};
   WEEKLY_PLAN.getWeekDates(state.meta.weekStart, [0,1,2,3,4,5,6]).forEach(function(date) {
     const key = WEEKLY_PLAN.toISODate(date);
-    weekKeys[key] = state.cells[key] || {};
+    // 授業メモ・欠課理由は先生用なので、共有URLには入れない。
+    weekKeys[key] = JSON.parse(JSON.stringify(state.cells[key] || {}));
+    Object.values(weekKeys[key]).forEach(function(cell) {
+      if (!cell) return;
+      delete cell.note;
+      delete cell.absentReason;
+    });
   });
 
   const sharedMeta = { ...state.meta };
@@ -21,6 +27,9 @@ function buildSharePayload() {
   const sharedSettings = JSON.parse(JSON.stringify(state.settings));
   delete sharedSettings.lastExportedAt;
   delete sharedSettings.setupGuideSeen;
+  delete sharedSettings.annualHours;
+  delete sharedSettings.initialHours;
+  delete sharedSettings.initialHoursDate;
   return {
     version: state.version,
     meta: sharedMeta,
@@ -88,7 +97,7 @@ function openShareConfirm() {
       : '<p class="share-length">URLの長さ：' + url.length.toLocaleString("ja-JP") + '文字</p>';
     info.innerHTML =
       '<p class="share-info-title">このURLに含まれる情報</p><ul class="share-info-list">' + included + '</ul>' +
-      '<p class="share-readonly">開いた側では読み取り専用のプレビューになります。相手の端末に保存されている週案は上書きされません。ただし、URLを知っている人は誰でも内容を見られるので、送り先を確認してください。</p>' +
+      '<p class="share-readonly">授業メモ・欠課の理由は含まれません。開いた側では読み取り専用のプレビューになります。相手の端末に保存されている週案は上書きされません。ただし、URLを知っている人は誰でも内容を見られるので、送り先を確認してください。</p>' +
       lengthNote;
   }
   const modal = document.getElementById("shareModal");
