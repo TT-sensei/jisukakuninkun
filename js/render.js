@@ -170,13 +170,7 @@ function renderUnitSuggestionList(state) {
 }
 
 function unitInputPlaceholder(state, subjectId) {
-  const annual = state.annualUnits || {};
-  const hasAnnual = subjectId
-    ? (annual[subjectId] || []).length > 0
-    : Object.keys(annual).length > 0;
-  return hasAnnual
-    ? "単元名（年間単元から候補）"
-    : "単元名（過去の入力から候補）";
+  return "単元名";
 }
 
 function renderLessonCell(state, dateKey, row) {
@@ -270,7 +264,7 @@ function renderTextCell(state, dateKey, row, options) {
       (dayType ? '<div class="day-type-badge">' + escapeHTML(dayType) + '</div>' : '') +
       (annualEventText ? '<div class="annual-derived"><span class="annual-derived-mark">年間</span>' + escapeHTML(annualEventText).replaceAll("\n", "<br>") + '</div>' : '') +
       '<input class="inline-edit inline-text" data-cell-field="text" type="text" value="' + escapeHTML(manualText) +
-        '" placeholder="' + (annualEventText ? "今週の行事を追加" : "クリックして入力") + '" aria-label="' + escapeHTML(row.defaultLabel) + '">' +
+        '" placeholder="' + (annualEventText ? "今週の行事を追加" : "") + '" aria-label="' + escapeHTML(row.defaultLabel) + '">' +
       '<div class="print-text">' + ([dayType, annualEventText, manualText].filter(Boolean).join("\n") ? escapeHTML([dayType, annualEventText, manualText].filter(Boolean).join("\n")).replaceAll("\n", "<br>") : "") + '</div>' +
     '</td>';
 }
@@ -646,8 +640,7 @@ function renderPreview(state) {
   const shareView = document.body && document.body.classList &&
     document.body.classList.contains("share-view");
   const emptyWeekGuide = !shareView && WEEKLY_PLAN.isDisplayedWeekEmpty(state)
-    ? '<div class="empty-week-guide" role="note"><div><strong>この週はまだ空です</strong>' +
-      '<span>時間割から教科を入れるか、前週の授業をコピーすると、入力が速くなります。</span></div>' +
+    ? '<div class="empty-week-guide" role="note"><strong>この週はまだ空です</strong>' +
       '<div class="empty-week-guide-actions">' +
       '<button type="button" class="secondary-button" id="emptyWeekTimetable">時間割から反映</button>' +
       '<button type="button" class="ghost-button" id="emptyWeekCopyPrevious">前週をコピー</button>' +
@@ -716,6 +709,14 @@ function renderSidebar(state, selected) {
     ? target.dataset.activePane
     : "input";
   target.dataset.activePane = activePane;
+  // 折りたたみ（初回案内・今週の確認・移動）は、開いた状態を再描画でも保つ。
+  const wasOpen = function(selector) {
+    const el = target.querySelector ? target.querySelector(selector) : null;
+    return !!(el && el.open);
+  };
+  const setupGuideOpen = wasOpen(".setup-guide");
+  const heroOpen = wasOpen(".dashboard-hero");
+  const moveOpen = wasOpen(".lesson-move-tool");
 
   const current = selected && selected.dateKey !== "__week__" ? WEEKLY_PLAN.getCell(state, selected.dateKey, selected.rowId) : null;
   const currentRow = selected && selected.dateKey !== "__week__" ? WEEKLY_PLAN.getRowDef(selected.rowId) : null;
@@ -782,7 +783,7 @@ function renderSidebar(state, selected) {
       escapeHTML(subject.color) + '"></i>' + escapeHTML(subject.label) + '</span><strong>' + counts[subject.id] + '</strong></div>';
   }).join("");
 
-  let detail = '<div class="empty-selection compact"><div class="selection-icon">⌁</div><div><h2>コマを選ぶと詳細表示</h2><p>表をクリックすると、教科・単元・授業メモをここで確認できます。</p></div></div>';
+  let detail = '<div class="empty-selection compact"><div><h2>コマを選ぶとここで入力できます</h2></div></div>';
 
   if (current && currentRow && currentRow.type === "lesson" && !currentHoliday) {
     const date = WEEKLY_PLAN.fromISODate(selected.dateKey);
@@ -803,6 +804,15 @@ function renderSidebar(state, selected) {
       }).join("");
     detail =
       '<div class="selected-cell-label">' + escapeHTML(dayLabel) + '</div>' +
+      '<label class="field right-detail-field"><span>単元名</span><input id="sideUnit" type="text" value="' +
+      escapeHTML(current.unit || "") + '" placeholder="' + escapeHTML(unitInputPlaceholder(state, current.subject)) +
+      '" list="' + escapeHTML(unitSuggestionListId(current.subject)) + '"' + (currentAbsent ? " disabled" : "") + '></label>' +
+      '<label class="field right-detail-field"><span>' +
+      (currentAbsent ? '欠課の理由メモ（印刷には出ません）' : 'メモ（印刷には出ません）') +
+      '</span><textarea id="sideNote" rows="2" placeholder="' +
+      (currentAbsent ? '例：行事のため' : 'この授業についてのメモ') + '">' +
+      escapeHTML(current.note || "") + '</textarea></label>' +
+      '<div class="subject-quick-grid">' + buttons + '</div>' +
       '<label class="field right-detail-field"><span>コマの状態</span><select id="sideStatus">' +
         '<option value="normal"' + (currentStatus === "normal" ? " selected" : "") + '>通常</option>' +
         '<option value="absent"' + (currentStatus === "absent" ? " selected" : "") + '>欠課</option>' +
@@ -813,31 +823,20 @@ function renderSidebar(state, selected) {
           originalOptions + '</select></label>' +
           '<p class="dashboard-settings-note">' +
           (currentStatus === "absent"
-            ? '表には「' + escapeHTML(WEEKLY_PLAN.lessonStatusLabel(current)) + '」と表示され、時数には数えません。教科ボタンを押すと通常に戻ります。'
-            : '表には実施する教科を主表示し、時数も実施する教科で数えます。教科ボタンは「実施する教科」の変更です。解除するときは、表のプルダウンの「振替を解除」か、ここで「通常」を選んでください。') +
+            ? '時数には数えません。教科ボタンを押すと通常に戻ります。'
+            : '時数は実施する教科で数えます。解除は「通常」を選んでください。') +
           '</p>'
         : '') +
-      '<div class="subject-quick-grid">' + buttons + '</div>' +
-      '<label class="field right-detail-field"><span>単元名</span><input id="sideUnit" type="text" value="' +
-      escapeHTML(current.unit || "") + '" placeholder="' + escapeHTML(unitInputPlaceholder(state, current.subject)) +
-      '" list="' + escapeHTML(unitSuggestionListId(current.subject)) + '"' + (currentAbsent ? " disabled" : "") + '></label>' +
-      '<label class="field right-detail-field"><span>' +
-      (currentAbsent ? '欠課の理由メモ（プレビュー・印刷には表示しません）' : 'メモ（プレビュー・印刷には表示しません）') +
-      '</span><textarea id="sideNote" rows="4" placeholder="' +
-      (currentAbsent ? '例：行事のため' : 'この授業についてのメモ') + '">' +
-      escapeHTML(current.note || "") + '</textarea></label>' +
-      '<label class="test-highlight-toggle"><input id="testHighlight" type="checkbox"><span>このコマを強調表示</span></label>' +
       '<div class="quick-tool-actions"><button type="button" class="secondary-button" id="copyUnitWeek">この単元名を同じ教科のコマへ反映</button>' +
       '<button type="button" class="ghost-button block-button" id="clearCell">このコマをクリア</button></div>' +
-      '<div class="lesson-move-tool"><div class="lesson-move-heading">授業を別のコマへ移動</div>' +
-      '<p>空いているコマへ移します。移動元の内容は移動先へ移り、移動元は空になります。</p>' +
+      '<details class="lesson-move-tool"' + (moveOpen ? " open" : "") + '><summary>授業を別のコマへ移動</summary>' +
       '<label class="field"><span>移動先の曜日</span><select id="moveLessonDate">' +
       dates.map(function(date) { const key = WEEKLY_PLAN.toISODate(date); return '<option value="' + key + '"' + (key === moveDateDefaultKey ? " selected" : "") + '>' + escapeHTML(formatJapaneseDate(date)) + '</option>'; }).join("") +
       '</select></label>' +
       '<label class="field"><span>移動先の時間目</span><select id="moveLessonPeriod">' +
       lessonRows.map(function(row) { return '<option value="' + row.id + '"' + (movePeriodDefault && row.id === movePeriodDefault.id ? " selected" : "") + '>' + row.period + '時間目</option>'; }).join("") +
       '</select></label>' +
-      '<button type="button" class="ghost-button block-button" id="moveLessonButton">このコマへ移動</button></div>';
+      '<button type="button" class="ghost-button block-button" id="moveLessonButton">このコマへ移動</button></details>';
   } else if (current && currentRow && currentRow.id === "event" && !currentHoliday) {
     const date = WEEKLY_PLAN.fromISODate(selected.dateKey);
     detail = '<div class="selected-cell-label">' + escapeHTML(formatJapaneseDate(date)) + '・行事予定</div>' +
@@ -845,34 +844,36 @@ function renderSidebar(state, selected) {
       '<input type="text" class="day-type-input" data-day-type-date="' + escapeHTML(selected.dateKey) +
       '" value="' + escapeHTML(WEEKLY_PLAN.getDayType(state, selected.dateKey)) +
       '" placeholder="例：短縮日課" list="dayTypeSuggestions"></label>' +
-      '<p class="dashboard-settings-note">短縮日課や午前授業の日はここに書きます。無くなるコマは自動で消さないので、そのコマを欠課にしてください。空欄に戻すと通常の日課です。</p>';
+      '<p class="dashboard-settings-note">無くなるコマは自動で消えないので、欠課にしてください。</p>';
   } else if (currentHoliday) {
-    detail = '<div class="empty-selection compact holiday-side-card"><div class="selection-icon">休</div><div><h2>' +
+    detail = '<div class="empty-selection compact holiday-side-card"><div><h2>' +
       escapeHTML(currentHoliday.name) + '</h2><p>この日は休日です。授業時数にはカウントされません。</p></div></div>';
   } else if (selected && selected.dateKey === "__week__") {
-    detail = '<div class="empty-selection compact"><div class="selection-icon">⌁</div><div><h2>お知らせ</h2><p>週案の下にある「お知らせ」へ直接入力できます。</p></div></div>';
+    detail = '<div class="empty-selection compact"><div><h2>お知らせ</h2><p>表の下のお知らせ欄へ直接入力できます。</p></div></div>';
   }
 
   const setupGuide = state.settings.setupGuideSeen ? "" :
-    '<section class="setup-guide" aria-label="はじめの設定">' +
-      '<div class="setup-guide-head"><div><span class="eyebrow">START</span><h2>はじめに、この3つだけ</h2></div>' +
-      '<button type="button" class="ghost-button" id="setupGuideSkip">あとで</button></div>' +
-      '<p>最初に登録しておくと、毎週の入力がぐっと楽になります。順番は自由で、途中でやめても大丈夫です。</p>' +
+    '<details class="setup-guide"' + (setupGuideOpen ? " open" : "") + ' aria-label="はじめの設定">' +
+      '<summary class="setup-guide-summary"><span>はじめに、この3つだけ</span></summary>' +
+      '<div class="setup-guide-body">' +
       '<ol class="setup-guide-steps">' +
       '<li><button type="button" class="setup-guide-step" data-setup-step="timetable"><span>1</span><strong>時間割を登録する</strong><small>毎週くり返す教科を入れておきます</small></button></li>' +
       '<li><button type="button" class="setup-guide-step" data-setup-step="annual"><span>2</span><strong>年間予定を入れる</strong><small>行事・祝日・休業を登録します</small></button></li>' +
       '<li><button type="button" class="setup-guide-step" data-setup-step="hours"><span>3</span><strong>年間標準時数を登録する</strong><small>時数の残りとペースが見えるようになります</small></button></li>' +
-      '</ol></section>';
+      '</ol>' +
+      '<button type="button" class="ghost-button" id="setupGuideSkip">案内を閉じる</button>' +
+      '</div></details>';
 
   target.innerHTML = setupGuide +
-    '<section class="dashboard-hero"><div class="dashboard-hero-head"><div><span class="eyebrow">WEEK DESK</span><h2>今週の確認</h2></div>' +
-      '<span class="dashboard-status ' + (remaining === 0 && lessonSlots ? "complete" : "") + '">' + status + '</span></div>' +
+    '<details class="dashboard-hero"' + (heroOpen ? " open" : "") + '><summary class="dashboard-hero-summary">' +
+      '<span>今週の確認</span>' +
+      '<span class="dashboard-status ' + (remaining === 0 && lessonSlots ? "complete" : "") + '">' + status + '</span></summary>' +
       '<div class="dashboard-metrics"><div><span>授業</span><strong>' + total + '<small>時間</small></strong></div>' +
       '<div><span>未入力</span><strong>' + remaining + '<small>コマ</small></strong></div>' +
       '<div><span>予定</span><strong>' + weekEvents.length + '<small>件</small></strong></div></div>' +
       '<div class="dashboard-progress"><span style="width:' + (lessonSlots ? Math.round(filledSlots / lessonSlots * 100) : 0) + '%"></span></div>' +
       '<div class="dashboard-progress-note"><span>' + filledSlots + ' / ' + lessonSlots + ' コマ入力済み</span><span>' +
-      (holidayCount ? holidayCount + '日休み' : '休日なし') + '・' + noteCount + '件の授業メモ</span></div></section>' +
+      (holidayCount ? holidayCount + '日休み' : '休日なし') + '・' + noteCount + '件の授業メモ</span></div></details>' +
     '<nav class="dashboard-tabs" aria-label="便利機能の表示">' +
       '<button type="button" class="dashboard-tab" data-dashboard-tab="input" aria-pressed="false">授業入力</button>' +
       '<button type="button" class="dashboard-tab" data-dashboard-tab="bulk" aria-pressed="false">一括入力</button>' +
@@ -881,24 +882,24 @@ function renderSidebar(state, selected) {
       '<button type="button" class="dashboard-tab" data-dashboard-tab="settings" aria-pressed="false">保存・設定</button>' +
     '</nav>' +
 
-    '<section class="selection-card convenience-card dashboard-detail" data-dashboard-group="input"><div class="selection-card-head"><div><span class="eyebrow">QUICK TOOLS</span><h2>選択中のコマ</h2></div></div>' +
+    '<section class="selection-card convenience-card dashboard-detail" data-dashboard-group="input"><div class="selection-card-head"><h2>選択中のコマ</h2></div>' +
       detail + '</section>' +
 
     '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">NEXT WEEK</span><h3>来週を作る</h3></div></div>' +
-      '<p class="dashboard-empty">金曜の来週づくりを、時間割の反映 → 年間単元の候補 → 行事の確認、の順に進めます。すでに入力があるコマは上書きしません。</p>' +
+      '<p class="dashboard-empty">時間割の反映 → 単元の候補 → 行事の確認の順に進めます。入力済みのコマは上書きしません。</p>' +
       '<button type="button" class="secondary-button dashboard-action" id="makeNextWeek">来週を作る</button></section>' +
     '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">QUICK PLAN</span><h3>教科ごとの単元名を一括変更</h3></div></div>' +
-      '<p class="dashboard-empty">教科と単元名を決めると、今週の週案にあるその教科の単元名をまとめて変更します。例：算数を選び「分数のわり算」と入力すると、今週の算数のコマがすべてその単元名になります。</p>' +
+      
       '<label class="field"><span>教科</span><select id="bulkUnitSubject"><option value="">教科を選択</option>' +
         WEEKLY_PLAN.SUBJECTS.map(function(subject) { return '<option value="' + escapeHTML(subject.id) + '">' + escapeHTML(subject.label) + '</option>'; }).join("") +
       '</select></label>' +
       '<label class="field"><span>単元名</span><input id="bulkUnitName" type="text" list="unitSuggestions" placeholder="例：分数のわり算"></label>' +
       '<button type="button" class="secondary-button dashboard-action" id="bulkUnitPlace">この教科の単元名を週案全体に反映</button>' +
-      '<p class="dashboard-settings-note">選んだ教科のコマだけが対象です。入力済みの単元名も変更されます。ほかの教科・メモ・欠課は変更しません。実行前に対象コマ数を確認します。</p>' +
+      '<p class="dashboard-settings-note">入力済みの単元名も変更されます。実行前に対象コマ数を確認します。</p>' +
       '<button type="button" class="secondary-button dashboard-action" id="bulkTimetableApply">時間割から空きコマへ反映</button>' +
-      '<p class="dashboard-settings-note">登録した時間割の教科を、今週の空いているコマへ入れます。すでに入力があるコマは上書きしません。実行前に対象コマ数を確認します。</p>' +
+      '<p class="dashboard-settings-note">空いているコマだけに入れます。実行前に対象コマ数を確認します。</p>' +
       '<button type="button" class="ghost-button dashboard-action" id="copyPreviousWeekLessons">前週の授業を空きコマにコピー</button>' +
-      '<p class="dashboard-settings-note">前週の同じ曜日・時間目から、授業内容だけをコピーします。現在の入力は上書きしません。実行前に対象コマ数を確認します。</p></section>' +
+      '<p class="dashboard-settings-note">現在の入力は上書きしません。</p></section>' +
 
     '<section class="dashboard-section" data-dashboard-group="hours"><div class="dashboard-section-head"><div><span class="eyebrow">SUBJECT HOURS</span><h3>教科別の時数</h3></div><span class="dashboard-count-total">' +
       total + '時間</span></div><div class="dashboard-subject-grid">' + (subjects || '<span class="count-empty">教科を入力すると、ここに集計されます</span>') + '</div></section>' +

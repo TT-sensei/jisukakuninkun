@@ -1,6 +1,106 @@
 
 let selectedCell = null;
 
+// 教科スタンプ: 教科ボタンを選んでからコマを押すと、その教科が入る。
+// もう一度同じボタンを押すか Esc で解除する。連続して押せるよう、入れた後も保持する。
+let armedSubjectStamp = "";
+
+// 入力画面と印刷プレビューの切り替え。保存データには含めない表示だけの状態。
+let viewMode = "input";
+
+function getViewMode() {
+  return viewMode;
+}
+
+function getArmedSubjectStamp() {
+  return armedSubjectStamp;
+}
+
+function setArmedSubjectStamp(subject) {
+  armedSubjectStamp = WEEKLY_PLAN.SUBJECTS.some(function(item) { return item.id === subject; })
+    ? subject : "";
+  const bar = document.getElementById("subjectStampBar");
+  if (bar && bar.querySelectorAll) {
+    bar.querySelectorAll("[data-subject-stamp]").forEach(function(button) {
+      const active = button.dataset && button.dataset.subjectStamp === armedSubjectStamp;
+      if (button.classList) button.classList.toggle("active", !!active);
+      if (typeof button.setAttribute === "function") {
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    });
+  }
+  if (bar && bar.classList) bar.classList.toggle("is-armed", !!armedSubjectStamp);
+  return armedSubjectStamp;
+}
+
+function buildSubjectStampBar() {
+  const bar = document.getElementById("subjectStampBar");
+  if (!bar || bar.dataset && bar.dataset.built === "true") return;
+  bar.innerHTML = '<span class="subject-stamp-label">教科</span>' +
+    WEEKLY_PLAN.SUBJECTS.map(function(subject) {
+      return '<button type="button" class="subject-stamp" data-subject-stamp="' +
+        escapeHTML(subject.id) + '" aria-pressed="false" ' +
+        'title="' + escapeHTML(subject.label) + 'を選んでコマを押すと入ります" ' +
+        'style="--subject-color:' + escapeHTML(subject.color) + '">' +
+        escapeHTML(subject.label) + '</button>';
+    }).join("");
+  if (bar.dataset) bar.dataset.built = "true";
+  setArmedSubjectStamp(armedSubjectStamp);
+}
+
+function setViewMode(mode) {
+  viewMode = mode === "print" ? "print" : "input";
+  if (viewMode === "print") setArmedSubjectStamp("");
+  if (document.body) {
+    if (!document.body.dataset) document.body.dataset = {};
+    document.body.dataset.viewMode = viewMode;
+  }
+  document.querySelectorAll("[data-view-mode-button]").forEach(function(button) {
+    if (!button.dataset || !button.dataset.viewModeButton) return;
+    const active = button.dataset.viewModeButton === viewMode;
+    if (button.classList) button.classList.toggle("active", active);
+    if (typeof button.setAttribute === "function") {
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  });
+  return viewMode;
+}
+
+// スタンプで教科を入れる。単元名・メモは消さず、欠課だったコマは通常に戻る。
+function stampSubjectToCell(dateKey, rowId) {
+  if (!armedSubjectStamp) return false;
+  const row = WEEKLY_PLAN.getRowDef(rowId);
+  if (!row || row.type !== "lesson") return false;
+  if (WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, dateKey)) return false;
+  const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
+  const statusBefore = cell.status;
+  WEEKLY_PLAN.applyLessonSubjectChoice(cell, armedSubjectStamp);
+  selectedCell = { dateKey: dateKey, rowId: rowId };
+  WEEKLY_STATE.queueSave();
+  if (cell.status !== statusBefore) {
+    renderAllWithSelection();
+    return true;
+  }
+  const cellEl = document.querySelector('.plan-cell[data-date="' + CSS.escape(dateKey) +
+    '"][data-row-id="' + CSS.escape(rowId) + '"]');
+  if (cellEl) {
+    const control = cellEl.querySelector('[data-cell-field="subject"]');
+    if (control) control.value = cell.subject;
+    const unitInput = cellEl.querySelector(".inline-unit");
+    if (unitInput && typeof unitInput.setAttribute === "function") {
+      unitInput.setAttribute("list", WEEKLY_RENDER.unitSuggestionListId(cell.subject));
+    }
+    WEEKLY_RENDER.updatePrintLessonView(cellEl, cell);
+  }
+  removeEmptyWeekGuideIfFilled();
+  WEEKLY_RENDER.renderSummary(WEEKLY_STATE.state);
+  const editorPanel = document.getElementById("editorPanel");
+  if (editorPanel) editorPanel.dataset.activePane = "input";
+  WEEKLY_RENDER.renderSidebar(WEEKLY_STATE.state, selectedCell);
+  highlightSelectedCell();
+  return true;
+}
+
 function getSelectedCell() {
   return selectedCell;
 }
@@ -32,12 +132,11 @@ function highlightSelectedCell() {
   if (cell) cell.classList.add("selected-cell");
 }
 
-function applyTestHighlight(checked) {
-  if (!selectedCell || selectedCell.dateKey === "__week__") return;
-  const selector = '.plan-cell[data-date="' + CSS.escape(selectedCell.dateKey) +
-    '"][data-row-id="' + CSS.escape(selectedCell.rowId) + '"]';
-  const cell = document.querySelector(selector);
-  if (cell) cell.classList.toggle("test-highlight", !!checked);
+// 空の週の案内は、授業を入れたらその場で消す（表全体は描き直さない）。
+function removeEmptyWeekGuideIfFilled() {
+  if (WEEKLY_PLAN.isDisplayedWeekEmpty(WEEKLY_STATE.state)) return;
+  const guide = document.querySelector(".empty-week-guide");
+  if (guide && typeof guide.remove === "function") guide.remove();
 }
 
 function renderAllWithSelection() {
@@ -101,6 +200,7 @@ function updateInlineSubject(element) {
   WEEKLY_STATE.queueSave();
 
   // Update the print representation and counts in place; rebuilding the grid would interrupt entry.
+  removeEmptyWeekGuideIfFilled();
   WEEKLY_RENDER.updatePrintLessonView(cellEl, cell);
   selectCell(dateKey, rowId);
   WEEKLY_RENDER.renderSummary(WEEKLY_STATE.state);
@@ -149,6 +249,7 @@ function updateSelectedLessonField(field, value) {
     return;
   }
 
+  removeEmptyWeekGuideIfFilled();
   WEEKLY_RENDER.renderSummary(WEEKLY_STATE.state);
   WEEKLY_RENDER.renderSidebar(WEEKLY_STATE.state, selectedCell);
 
@@ -886,6 +987,7 @@ function showSetupGuide() {
   WEEKLY_STATE.queueSave();
   renderAllWithSelection();
   const guide = document.querySelector(".setup-guide");
+  if (guide) guide.open = true;
   if (guide && typeof guide.scrollIntoView === "function") {
     guide.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1174,7 +1276,38 @@ function deleteAnnualUnitsSubject(subject) {
 }
 
 function bindEditorEvents() {
+  buildSubjectStampBar();
+  setViewMode(document.body && document.body.dataset && document.body.dataset.viewMode === "print"
+    ? "print" : "input");
+
+  // スタンプが選ばれている間は、コマ内のプルダウンや入力欄を開かずに教科を入れる。
+  document.addEventListener("mousedown", function(event) {
+    if (!armedSubjectStamp || viewMode !== "input") return;
+    const cell = event.target.closest ? event.target.closest(".plan-cell") : null;
+    if (!cell) return;
+    const row = WEEKLY_PLAN.getRowDef(cell.dataset.rowId);
+    if (!row || row.type !== "lesson") return;
+    if (WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, cell.dataset.date)) return;
+    event.preventDefault();
+  });
+
   document.addEventListener("click", function(event) {
+    const viewModeButton = event.target.closest("[data-view-mode-button]");
+    if (viewModeButton) {
+      setViewMode(viewModeButton.dataset.viewModeButton);
+      return;
+    }
+
+    const stampButton = event.target.closest("[data-subject-stamp]");
+    if (stampButton) {
+      const subject = stampButton.dataset.subjectStamp;
+      setArmedSubjectStamp(armedSubjectStamp === subject ? "" : subject);
+      setSaveStatus(armedSubjectStamp
+        ? armedSubjectStamp + "を選んでいます。コマを押すと入ります（もう一度押すと解除）"
+        : "教科スタンプを解除しました");
+      return;
+    }
+
     const dashboardTab = event.target.closest("[data-dashboard-tab]");
     if (dashboardTab) {
       const editorPanel = document.getElementById("editorPanel");
@@ -1203,6 +1336,10 @@ function bindEditorEvents() {
 
     const cell = event.target.closest(".plan-cell");
     if (cell) {
+      if (armedSubjectStamp && viewMode === "input" &&
+          stampSubjectToCell(cell.dataset.date, cell.dataset.rowId)) {
+        return;
+      }
       selectCell(cell.dataset.date, cell.dataset.rowId);
       return;
     }
@@ -1218,12 +1355,6 @@ function bindEditorEvents() {
 
     if (event.target.closest("#clearCell")) {
       clearSelectedCell();
-      return;
-    }
-
-    const testHighlight = event.target.closest("#testHighlight");
-    if (testHighlight) {
-      applyTestHighlight(testHighlight.checked);
       return;
     }
 
@@ -1474,6 +1605,11 @@ function bindEditorEvents() {
 
   document.addEventListener("keydown", function(event) {
     const target = event.target;
+    if (event.key === "Escape" && armedSubjectStamp) {
+      setArmedSubjectStamp("");
+      setSaveStatus("教科スタンプを解除しました");
+      return;
+    }
     // Do not intercept Enter while a Japanese IME is confirming a conversion.
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
     if (!target || !target.matches(".inline-unit, .inline-text, .inline-time")) return;
@@ -1729,6 +1865,11 @@ window.WEEKLY_EDITOR = {
   restoreAutoBackupFromSettings,
   importNationalHolidays,
   makeNextWeek,
+  setViewMode,
+  getViewMode,
+  setArmedSubjectStamp,
+  getArmedSubjectStamp,
+  stampSubjectToCell,
   bindEditorEvents,
   getSelectedCell,
   clearSelection,

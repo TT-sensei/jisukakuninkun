@@ -1291,35 +1291,109 @@ function nextWeekStartOf(state) {
   return toISODate(monday);
 }
 
+// 「来週を作る」の単元候補。
+// それまでに入力した同じ単元のコマ数を数え、unit.hours に達したら
+// 次の単元を候補にする。週の途中でも、候補を入れた分を数えて切り替える。
+// 欠課と祝日・休業の日は数えない。hours が無い単元は前回の続きを候補にする。
+// 数える範囲は対象の週と同じ年度（4月〜翌3月）の、対象の週より前まで。
+// 対象の週の中ですでに単元名が入力されているコマも、その順番で数える。
 function collectAnnualUnitCandidatesForWeek(state) {
   const candidates = [];
   const annual = normalizeAnnualUnits(state.annualUnits);
   const month = currentWeekMonth(state);
-  getWeekDatesFromState(state).forEach(function(date) {
+  const weekStart = state.meta.weekStart;
+  const schoolYearStart = schoolYearOfDate(weekStart) + "-04-01";
+
+  // 教科ごとの進み具合。counts は単元名ごとの入力済みコマ数、
+  // latest は最後に入力された（年間単元にある）単元名。
+  const progress = {};
+  function progressFor(subject) {
+    if (!progress[subject]) progress[subject] = { counts: {}, latest: "" };
+    return progress[subject];
+  }
+  function recordEnteredUnit(subject, unitName) {
+    const units = annual[subject] || [];
+    const name = String(unitName || "").trim();
+    if (!name || !units.some(function(unit) { return unit.name === name; })) return;
+    const entry = progressFor(subject);
+    entry.counts[name] = (entry.counts[name] || 0) + 1;
+    entry.latest = name;
+  }
+
+  // 対象の週より前にすでに入力されている分を、時系列で数える。
+  Object.keys(state.cells || {}).sort().forEach(function(dateKey) {
+    if (!isValidISODate(dateKey)) return;
+    if (dateKey < schoolYearStart || dateKey >= weekStart) return;
+    if (getAnnualHolidayForDate(state, dateKey)) return;
+    const day = state.cells[dateKey] && typeof state.cells[dateKey] === "object"
+      ? state.cells[dateKey] : {};
+    for (let period = 1; period <= 8; period += 1) {
+      const cell = normalizeLessonCell(day["p" + period]);
+      if (!cell.subject || cell.absent || cell.status === "absent") continue;
+      recordEnteredUnit(cell.subject, cell.unit);
+    }
+  });
+
+  // 次に候補にする単元を決める。
+  // 前回入力した単元があればその続きから、無ければ目安の月が近い単元から。
+  function nextCandidateUnit(subject) {
+    const units = annual[subject] || [];
+    if (!units.length) return null;
+    const entry = progressFor(subject);
+    let index = units.findIndex(function(unit) { return unit.name === entry.latest; });
+    if (index < 0) {
+      // 目安の月がその週の月に合う単元を優先し、無ければ月が近い順の先頭を使う。
+      let best = 0;
+      units.forEach(function(unit, i) {
+        if (Math.abs(schoolMonthIndex(unit.month) - schoolMonthIndex(month)) <
+            Math.abs(schoolMonthIndex(units[best].month) - schoolMonthIndex(month))) {
+          best = i;
+        }
+      });
+      index = best;
+    }
+    // hours に達した単元は終わったものとして、次の単元へ進める。
+    // hours が無い単元は、達したかどうか分からないので前回の続きにする。
+    while (index < units.length) {
+      const unit = units[index];
+      if (unit.hours === undefined) return unit;
+      if ((entry.counts[unit.name] || 0) < unit.hours) return unit;
+      index += 1;
+    }
+    return null;
+  }
+
+  // 対象の週を時系列（日付順→時間目順）に見て、入力済みを数えながら候補を出す。
+  const dates = getWeekDatesFromState(state).slice().sort(function(a, b) {
+    return toISODate(a) < toISODate(b) ? -1 : 1;
+  });
+  dates.forEach(function(date) {
     const dateKey = toISODate(date);
     if (getAnnualHolidayForDate(state, dateKey)) return;
     for (let period = 1; period <= state.settings.periodCount; period += 1) {
       const rowId = "p" + period;
       if (state.settings.visible[rowId] === false) continue;
       const cell = getCell(state, dateKey, rowId);
-      if (!cell.subject || cell.absent || cell.status !== "normal") continue;
-      if (String(cell.unit || "").trim()) continue;
-      const units = annual[cell.subject] || [];
-      if (!units.length) continue;
-      // 目安の月がその週の月に合う単元を優先し、無ければ月が近い順の先頭を使う。
-      const sorted = units.slice().sort(function(a, b) {
-        return Math.abs(schoolMonthIndex(a.month) - schoolMonthIndex(month)) -
-          Math.abs(schoolMonthIndex(b.month) - schoolMonthIndex(month));
-      });
+      if (!cell.subject || cell.absent || cell.status === "absent") continue;
+      if (String(cell.unit || "").trim()) {
+        // すでに入力されている単元は、そのコマの時点で数える。
+        recordEnteredUnit(cell.subject, cell.unit);
+        continue;
+      }
+      if (cell.status !== "normal") continue;
+      if (!(annual[cell.subject] || []).length) continue;
+      const unit = nextCandidateUnit(cell.subject);
+      if (!unit) continue;
       candidates.push({
         dateKey: dateKey, rowId: rowId, subject: cell.subject,
-        unit: sorted[0].name, month: sorted[0].month
+        unit: unit.name, month: unit.month
       });
+      // 候補を入れた分も数えるので、週の途中で hours に達したら切り替わる。
+      recordEnteredUnit(cell.subject, unit.name);
     }
   });
   return candidates;
 }
-
 function buildNextWeekPlan(state) {
   const weekStart = nextWeekStartOf(state);
   const clone = normalizeState(JSON.parse(JSON.stringify(state)));
@@ -1378,8 +1452,23 @@ function applyNextWeekPlan(state, options) {
 
 // 印刷前の確認。教科や単元名が空のコマを知らせる（印刷自体は止めない）。
 // 祝日・休業の日と欠課のコマは、空欄が意図どおりなので数えない。
+// 時間割が登録されている曜日では、時間割でも空いているコマは
+// 「授業がないコマ」として警告しない（水曜の6時間目が無い、など）。
+// 時間割に教科があるのに空いているコマと、単元名だけ入っているコマは知らせる。
 function collectPrintWarnings(state) {
   const warnings = [];
+  const timetable = state.timetable || {};
+  function timetableSubject(day, period) {
+    const subject = timetable[day] && timetable[day][period]
+      ? String(timetable[day][period]) : "";
+    return SUBJECTS.some(function(item) { return item.id === subject; }) ? subject : "";
+  }
+  function weekdayHasTimetable(day) {
+    for (let period = 1; period <= 8; period += 1) {
+      if (timetableSubject(day, period)) return true;
+    }
+    return false;
+  }
   getWeekDatesFromState(state).forEach(function(date) {
     const dateKey = toISODate(date);
     if (getAnnualHolidayForDate(state, dateKey)) return;
@@ -1391,6 +1480,10 @@ function collectPrintWarnings(state) {
       if (cell.absent || cell.status === "absent") continue;
       const label = formatAIInputDate(dateKey) + " " + period + "時間目";
       if (!cell.subject) {
+        const noLessonByTimetable = weekdayHasTimetable(date.getDay()) &&
+          !timetableSubject(date.getDay(), period) &&
+          !String(cell.unit || "").trim() && !String(cell.note || "").trim();
+        if (noLessonByTimetable) continue;
         warnings.push({ dateKey: dateKey, rowId: rowId, period: period, kind: "subject", label: label });
       } else if (!String(cell.unit || "").trim()) {
         warnings.push({ dateKey: dateKey, rowId: rowId, period: period, kind: "unit", label: label + "（" + cell.subject + "）" });

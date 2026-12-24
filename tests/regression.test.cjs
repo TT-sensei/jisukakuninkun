@@ -2260,3 +2260,208 @@ test("print layout does not carry the screen two-column grid into the page", () 
   assert.match(printBlock, /\.workspace\s*\{[^}]*display:\s*block/s,
     "横印刷でシートが左の列だけに寄らないよう、印刷では1列にする");
 });
+
+test("next-week unit candidates advance by entered hours, mid-week, ignoring absences", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  // 算数: 「割合」3時間 →「比例と反比例」2時間 →「拡大図と縮図」時数なし
+  // それまでに割合を2コマ入力済み（欠課1コマは数えない）ので、
+  // 来週は 割合(3コマ目) → 比例と反比例 ×2 → 拡大図と縮図 の順に切り替わる。
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true } },
+    timetable: { 1: { 1: "算数" }, 2: { 1: "算数" }, 3: { 1: "算数" }, 4: { 1: "算数" }, 5: { 1: "算数" } },
+    annualUnits: {
+      "算数": [
+        { name: "割合", month: 11, hours: 3 },
+        { name: "比例と反比例", month: 12, hours: 2 },
+        { name: "拡大図と縮図", month: 1 }
+      ],
+      "国語": [{ name: "鳥獣戯画を読む", month: 1 }]
+    },
+    cells: {
+      "2026-12-14": { p1: { subject: "算数", unit: "割合" } },
+      "2026-12-15": { p1: { subject: "算数", unit: "割合" } },
+      // 欠課は数えない（数えると割合が3コマに達して最初から次へ進んでしまう）
+      "2026-12-16": { p1: { subject: "算数", unit: "割合", status: "absent", absent: true, originalSubject: "算数" } },
+      // 前年度の入力は数えない
+      "2026-03-16": { p1: { subject: "算数", unit: "割合" } }
+    }
+  });
+  const preview = plan.buildNextWeekPlan(state);
+  assert.deepEqual(Array.from(preview.unitCandidates, (c) => c.unit),
+    ["割合", "比例と反比例", "比例と反比例", "拡大図と縮図", "拡大図と縮図"],
+    "hoursに達したら週の途中でも次の単元へ、hoursが無い単元は続きを出す");
+
+  // すでに対象の週へ入力済みの単元も、その順番で数える
+  const state2 = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3], periodCount: 1, visible: { p1: true } },
+    timetable: { 1: { 1: "算数" }, 2: { 1: "算数" }, 3: { 1: "算数" } },
+    annualUnits: {
+      "算数": [{ name: "割合", month: 11, hours: 2 }, { name: "比例と反比例", month: 12, hours: 2 }]
+    },
+    cells: {
+      "2026-12-14": { p1: { subject: "算数", unit: "割合" } },
+      // 来週の月曜は入力済み（割合2コマ目）→ 火曜からは次の単元
+      "2026-12-28": { p1: { subject: "算数", unit: "割合" } }
+    }
+  });
+  const preview2 = plan.buildNextWeekPlan(state2);
+  assert.deepEqual(Array.from(preview2.unitCandidates, (c) => c.dateKey + ":" + c.unit),
+    ["2026-12-29:比例と反比例", "2026-12-30:比例と反比例"]);
+
+  // 最後の単元まで終わっていたら候補は出さない（終わった単元を繰り返さない）
+  const state3 = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2], periodCount: 1, visible: { p1: true } },
+    timetable: { 1: { 1: "算数" }, 2: { 1: "算数" } },
+    annualUnits: { "算数": [{ name: "割合", month: 11, hours: 1 }] },
+    cells: { "2026-12-14": { p1: { subject: "算数", unit: "割合" } } }
+  });
+  assert.equal(plan.buildNextWeekPlan(state3).unitCandidates.length, 0);
+});
+
+test("print check does not warn about no-lesson slots when the timetable is registered", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  // 月曜は1時間目だけ時間割に登録（2時間目は授業なし）、火曜は時間割未登録。
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2], periodCount: 2, visible: { p1: true, p2: true } },
+    timetable: { 1: { 1: "算数" } },
+    cells: {
+      // 月1: 時間割にあるのに入力なし → 警告する。月2: 授業がないコマ → 警告しない
+      "2026-12-21": { p1: { subject: "", unit: "" }, p2: { subject: "", unit: "" } },
+      // 火曜は時間割が無いので、空きコマは今までどおり知らせる
+      "2026-12-22": { p1: { subject: "国語", unit: "物語文" }, p2: { subject: "", unit: "" } }
+    }
+  });
+  const warnings = plan.collectPrintWarnings(state);
+  assert.deepEqual(Array.from(warnings, (w) => w.dateKey + " " + w.rowId),
+    ["2026-12-21 p1", "2026-12-22 p2"]);
+
+  // 単元名だけ入っているコマは、時間割で空いていても知らせる
+  const state2 = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1], periodCount: 2, visible: { p1: true, p2: true } },
+    timetable: { 1: { 1: "算数" } },
+    cells: {
+      "2026-12-21": {
+        p1: { subject: "算数", unit: "割合" },
+        p2: { subject: "", unit: "単元だけ入れた" }
+      }
+    }
+  });
+  assert.deepEqual(Array.from(plan.collectPrintWarnings(state2), (w) => w.kind), ["subject"]);
+});
+
+test("right panel collapses the setup guide and week check, with input fields first", () => {
+  const context = makeContext();
+  const panel = { dataset: { activePane: "input" }, innerHTML: "", querySelectorAll() { return []; } };
+  const getElementById = context.document.getElementById.bind(context.document);
+  context.document.getElementById = (id) => id === "editorPanel" ? panel : getElementById(id);
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/drive.js"), context, { filename: "js/drive.js" });
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+
+  const state = context.WEEKLY_STATE.state;
+  state.settings.setupGuideSeen = false;
+  const dateKey = state.meta.weekStart;
+  context.WEEKLY_RENDER.renderSidebar(state, { dateKey, rowId: "p1" });
+
+  assert.match(panel.innerHTML, /<details class="setup-guide"/, "初回案内は折りたたみ");
+  assert.doesNotMatch(panel.innerHTML, /<details class="setup-guide" open/, "初回案内は閉じた状態で出す");
+  assert.match(panel.innerHTML, /<details class="dashboard-hero"/, "今週の確認は折りたたみ");
+  assert.doesNotMatch(panel.innerHTML, /<details class="dashboard-hero" open/, "今週の確認は閉じた状態で出す");
+  assert.ok(panel.innerHTML.indexOf('id="sideUnit"') < panel.innerHTML.indexOf("subject-quick-grid"),
+    "単元名の入力欄が教科ボタンより先に見える");
+  assert.ok(panel.innerHTML.indexOf('id="sideUnit"') < panel.innerHTML.indexOf('id="sideStatus"'),
+    "単元名の入力欄がコマの状態より先に見える");
+  assert.doesNotMatch(panel.innerHTML, /testHighlight/, "強調表示のボタンは置かない");
+  assert.match(panel.innerHTML, /<details class="lesson-move-tool"/, "移動は折りたたみ");
+});
+
+test("subject stamp fills lesson cells repeatedly and view mode separates input from print preview", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  context.CSS = { escape: (value) => value };
+
+  const bar = {
+    dataset: {}, innerHTML: "",
+    classList: { toggle() {} },
+    querySelectorAll() { return []; }
+  };
+  const panel = { dataset: {}, scrollTop: 0 };
+  const cellEl = {
+    dataset: { date: context.WEEKLY_STATE.state.meta.weekStart, rowId: "p1" },
+    style: { setProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {} },
+    querySelector() { return null; }
+  };
+  context.document.getElementById = (id) => {
+    if (id === "subjectStampBar") return bar;
+    if (id === "editorPanel") return panel;
+    return null;
+  };
+  context.document.querySelector = (selector) => {
+    if (selector === ".settings-panel") return panel;
+    if (selector.startsWith(".plan-cell[data-date=")) return cellEl;
+    return null;
+  };
+  context.document.querySelectorAll = () => [];
+  context.WEEKLY_STATE.queueSave = () => {};
+  context.WEEKLY_RENDER.renderPreview = () => {};
+  context.WEEKLY_RENDER.renderSidebar = () => {};
+  context.WEEKLY_RENDER.renderSummary = () => {};
+  context.WEEKLY_RENDER.updatePrintLessonView = () => {};
+
+  context.WEEKLY_EDITOR.bindEditorEvents();
+  assert.equal((bar.innerHTML.match(/data-subject-stamp=/g) || []).length, 17, "教科スタンプは全教科分");
+  assert.equal(context.WEEKLY_EDITOR.getViewMode(), "input");
+
+  const dateKey = context.WEEKLY_STATE.state.meta.weekStart;
+  context.WEEKLY_EDITOR.setArmedSubjectStamp("算数");
+  assert.equal(context.WEEKLY_EDITOR.stampSubjectToCell(dateKey, "p1"), true);
+  assert.equal(context.WEEKLY_PLAN.getCell(context.WEEKLY_STATE.state, dateKey, "p1").subject, "算数");
+  assert.equal(context.WEEKLY_EDITOR.getArmedSubjectStamp(), "算数", "連続して押せるよう保持する");
+  assert.equal(context.WEEKLY_EDITOR.stampSubjectToCell(dateKey, "event"), false, "授業以外のコマには入れない");
+
+  // 欠課のコマに押すと通常に戻って教科が入る。単元名は消えない
+  const absentCell = context.WEEKLY_PLAN.getCell(context.WEEKLY_STATE.state, dateKey, "p2");
+  absentCell.unit = "割合";
+  context.WEEKLY_PLAN.applyLessonSubjectChoice(absentCell, "__absent__");
+  context.WEEKLY_RENDER.renderPreview = () => {};
+  assert.equal(context.WEEKLY_EDITOR.stampSubjectToCell(dateKey, "p2"), true);
+  assert.equal(absentCell.subject, "算数");
+  assert.equal(absentCell.absent, false);
+  assert.equal(absentCell.unit, "割合");
+
+  // 印刷プレビューへ切り替えるとスタンプは解除される
+  context.WEEKLY_EDITOR.setViewMode("print");
+  assert.equal(context.WEEKLY_EDITOR.getViewMode(), "print");
+  assert.equal(context.WEEKLY_EDITOR.getArmedSubjectStamp(), "");
+  assert.equal(context.document.body.dataset.viewMode, "print");
+  context.WEEKLY_EDITOR.setViewMode("input");
+  assert.equal(context.document.body.dataset.viewMode, "input");
+
+  // 画面の配線とCSS（入力は飾りなし・詰める、印刷プレビューは印刷の見た目）
+  const html = read("index.html");
+  assert.match(html, /data-view-mode-button="input"/);
+  assert.match(html, /data-view-mode-button="print"/);
+  assert.match(html, /id="subjectStampBar"/);
+  assert.doesNotMatch(html, /Enterで次へ/, "入力画面の説明文は置かない");
+  const css = read("workspace.css");
+  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.plan-decoration/);
+  assert.match(css, /@media screen and \(max-height: 850px\)/);
+  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.row-lesson \.plan-cell \{\s*height: 58px;/);
+  assert.match(css, /preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: 62px;/, "入力が始まった週はコマを緩める");
+  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.inline-subject \{[^}]*border-radius: 999px;/, "教科は帯ではなくピル");
+  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.notice-footer \{[^}]*margin-top: 18px;[^}]*border-radius: 14px;/, "お知らせは表と離れた別枠");
+  assert.match(css, /body\[data-view-mode="print"\]:not\(\.share-view\) \.print-lesson \{\s*display: flex !important;/);
+  assert.match(css, /@media print \{\s*\.subject-stamp-bar/);
+  const editor = read("js/editor.js");
+  assert.doesNotMatch(editor, /testHighlight/);
+});

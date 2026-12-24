@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="workspace.css">
 </head>
-<body class="edu-app edu-style-editorial">
+<body class="edu-app edu-style-editorial" data-view-mode="input">
   <header class="app-header edu-header">
     <div class="workspace-topline">
       <div class="brand">
@@ -53,21 +53,22 @@
   </header>
 
   <main class="workspace">
-    <section class="preview-panel edu-card" aria-label="週案プレビュー">
+    <section class="preview-panel edu-card" aria-label="週案">
       <div class="preview-top">
-        <div>
-          <h2>週案プレビュー</h2>
-          <p>Enterで次へ、Shift＋Enterで前へ。教科が未設定なら教科選択、設定済みなら単元名へ。教科を選ぶと単元名へ続けて入力できます。</p>
+        <div class="view-mode-toggle" role="group" aria-label="表示の切り替え">
+          <button type="button" class="view-mode-button active" data-view-mode-button="input" aria-pressed="true">入力</button>
+          <button type="button" class="view-mode-button" data-view-mode-button="print" aria-pressed="false">印刷プレビュー</button>
         </div>
         <div class="preview-tools">
           <label class="preview-zoom-control">
             <span>表示倍率</span>
-            <input id="previewZoom" type="range" min="70" max="110" step="5" value="90" aria-label="週案プレビューの表示倍率">
+            <input id="previewZoom" type="range" min="70" max="110" step="5" value="90" aria-label="印刷プレビューの表示倍率">
             <output id="previewZoomValue">90%</output>
           </label>
-          <span class="preview-save-note">入力内容は自動保存</span>
         </div>
       </div>
+
+      <div id="subjectStampBar" class="subject-stamp-bar" aria-label="教科スタンプ"></div>
 
       <div id="planPreview" class="plan-preview-wrap"></div>
     </section>
