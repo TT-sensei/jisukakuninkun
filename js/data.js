@@ -504,10 +504,18 @@ function normalizeLessonCell(source) {
   };
 }
 
-// 教科選択（通常の教科名 / __absent__ / __transfer__）をコマへ反映する。
+// 教科選択（通常の教科名 / __absent__ / __transfer__ / __normal__）をコマへ反映する。
 // 欠課では元の教科を保持し、単元名・メモは消さない（メモは欠課の理由として使える）。
 // 振替中に教科を選び直した場合は「実施する教科」の変更として扱い、元の教科を保持する。
+// ただし元の教科を選び直した場合は振替の解除として扱う。
+// __normal__ は欠課・振替の解除で、表示中の教科（欠課は元の教科、振替は実施教科）のまま通常に戻す。
 function applyLessonSubjectChoice(cell, value) {
+  if (value === "__normal__") {
+    cell.status = "normal";
+    cell.absent = false;
+    cell.originalSubject = "";
+    return cell;
+  }
   if (value === "__absent__") {
     if (cell.status !== "absent") {
       cell.originalSubject = cell.status === "transfer"
@@ -531,7 +539,7 @@ function applyLessonSubjectChoice(cell, value) {
     return cell;
   }
   const subject = SUBJECTS.some(function(item) { return item.id === value; }) ? value : "";
-  if (cell.status === "transfer" && subject) {
+  if (cell.status === "transfer" && subject && subject !== cell.originalSubject) {
     cell.subject = subject;
     cell.absent = false;
     return cell;

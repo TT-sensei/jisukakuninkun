@@ -185,7 +185,9 @@ function renderLessonCell(state, dateKey, row) {
   const subject = WEEKLY_PLAN.getSubject(cell.subject);
   const subjectOptions = '<option value="">教科</option>' +
     '<option value="__absent__"' + (cell.absent ? " selected" : "") + '>欠課</option>' +
-    '<option value="__transfer__">振替にする</option>' +
+    (cell.status === "transfer"
+      ? '<option value="__normal__">振替を解除</option>'
+      : '<option value="__transfer__">振替にする</option>') +
     WEEKLY_PLAN.SUBJECTS.map(function(item) {
       return '<option value="' + escapeHTML(item.id) + '"' +
         (cell.subject === item.id ? " selected" : "") + ">" +
@@ -194,8 +196,17 @@ function renderLessonCell(state, dateKey, row) {
 
   if (holiday || cell.absent) {
     const statusLabel = WEEKLY_PLAN.lessonStatusLabel(cell) || "欠課";
+    const absenceOptions = '<option value="__absent__" selected>' + escapeHTML(statusLabel) + '</option>' +
+      '<option value="__normal__">欠課を解除</option>' +
+      '<option value="__transfer__">振替にする</option>' +
+      WEEKLY_PLAN.SUBJECTS.map(function(item) {
+        return '<option value="' + escapeHTML(item.id) + '">' +
+          escapeHTML(item.label) + "</option>";
+      }).join("");
     const absenceLabel = cell.absent && !holiday
-      ? '<div class="absence-label">' + escapeHTML(statusLabel) + '</div>' +
+      ? '<select class="inline-edit inline-subject absence-status-select" data-cell-field="subject" aria-label="欠課の解除">' +
+          absenceOptions +
+        '</select>' +
         (cell.note ? '<div class="absence-reason">' + escapeHTML(cell.note) + '</div>' : '') +
         '<div class="print-lesson"><div class="print-subject"><span class="subject-name absence-name">' + escapeHTML(statusLabel) + '</span></div><div class="print-unit"></div></div>'
       : '<div class="print-lesson"><div class="print-subject"></div><div class="print-unit"></div></div>';
@@ -777,7 +788,7 @@ function renderSidebar(state, selected) {
           '<p class="dashboard-settings-note">' +
           (currentStatus === "absent"
             ? '表には「' + escapeHTML(WEEKLY_PLAN.lessonStatusLabel(current)) + '」と表示され、時数には数えません。教科ボタンを押すと通常に戻ります。'
-            : '表には実施する教科を主表示し、時数も実施する教科で数えます。教科ボタンは「実施する教科」の変更です。') +
+            : '表には実施する教科を主表示し、時数も実施する教科で数えます。教科ボタンは「実施する教科」の変更です。解除するときは、表のプルダウンの「振替を解除」か、ここで「通常」を選んでください。') +
           '</p>'
         : '') +
       '<div class="subject-quick-grid">' + buttons + '</div>' +

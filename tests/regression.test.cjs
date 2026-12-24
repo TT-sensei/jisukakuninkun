@@ -1199,6 +1199,52 @@ test("transfer lessons count toward the implemented subject", () => {
   assert.equal(restored.originalSubject, "国語");
 });
 
+test("transfer and absence can be cancelled from the subject choice", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 2, visible: { p1: true, p2: true } },
+    cells: { "2026-12-21": {
+      p1: { subject: "国語", unit: "物語" },
+      p2: { subject: "算数", unit: "割合" }
+    } }
+  });
+  const cell = plan.getCell(state, "2026-12-21", "p1");
+
+  // 「振替を解除」で実施教科のまま通常に戻り、印と元の教科が消える。
+  plan.applyLessonSubjectChoice(cell, "__transfer__");
+  plan.applyLessonSubjectChoice(cell, "理科");
+  plan.applyLessonSubjectChoice(cell, "__normal__");
+  assert.equal(cell.status, "normal");
+  assert.equal(cell.subject, "理科");
+  assert.equal(cell.originalSubject, "");
+  assert.equal(plan.lessonStatusLabel(cell), "");
+  assert.equal(plan.countLessonsInWeek(state)["理科"], 1);
+
+  // 元の教科を選び直しても振替は解除される。
+  plan.applyLessonSubjectChoice(cell, "国語");
+  plan.applyLessonSubjectChoice(cell, "__transfer__");
+  plan.applyLessonSubjectChoice(cell, "算数");
+  assert.equal(cell.status, "transfer");
+  plan.applyLessonSubjectChoice(cell, "国語");
+  assert.equal(cell.status, "normal", "元の教科の選び直しは振替の解除");
+  assert.equal(cell.subject, "国語");
+  assert.equal(cell.originalSubject, "");
+
+  // 欠課も「欠課を解除」で元の教科のまま通常に戻る。
+  const absentCell = plan.getCell(state, "2026-12-21", "p2");
+  plan.applyLessonSubjectChoice(absentCell, "__absent__");
+  assert.equal(absentCell.status, "absent");
+  assert.equal(plan.countLessonsInWeek(state)["算数"], undefined);
+  plan.applyLessonSubjectChoice(absentCell, "__normal__");
+  assert.equal(absentCell.status, "normal");
+  assert.equal(absentCell.absent, false);
+  assert.equal(absentCell.subject, "算数");
+  assert.equal(absentCell.unit, "割合");
+  assert.equal(plan.countLessonsInWeek(state)["算数"], 1);
+});
+
 test("closure annual entries behave like holidays and round-trip through CSV", () => {
   const context = makeContext();
   const plan = context.WEEKLY_PLAN;

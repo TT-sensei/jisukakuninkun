@@ -3688,6 +3688,17 @@ body.share-view .transfer-badge {
 .absence-cell .absence-reason {
   padding-top: 4px;
 }
+/* 欠課セルの解除用プルダウンだけは画面で見せる（印刷・共有では .inline-edit の非表示が効く） */
+@media screen {
+  .absence-cell .inline-edit.absence-status-select {
+    display: block !important;
+    margin: 3px;
+    width: calc(100% - 6px);
+    color: #4c565e;
+    background: rgba(255, 255, 255, 0.75);
+    text-align: center;
+  }
+}
 .transfer-badge {
   padding: 3px 4px;
   font-size: 10.5px;

@@ -89,16 +89,15 @@ function updateInlineSubject(element) {
   const rowId = cellEl.dataset.rowId;
   const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
 
-  if (element.value === "__absent__" || element.value === "__transfer__") {
-    WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
+  const statusBefore = cell.status;
+  WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
+  if (cell.status !== statusBefore) {
     WEEKLY_STATE.queueSave();
     // 状態が変わるとセルの形が変わるため、表と詳細を描き直して選択を保つ。
     selectedCell = { dateKey: dateKey, rowId: rowId };
     renderAllWithSelection();
     return;
   }
-
-  WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
   WEEKLY_STATE.queueSave();
 
   // Update the print representation and counts in place; rebuilding the grid would interrupt entry.
@@ -123,7 +122,7 @@ function updateSelectedLessonField(field, value) {
   const row = WEEKLY_PLAN.getRowDef(selectedCell.rowId);
   if (!row || row.type !== "lesson") return;
   const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId);
-  const choosingAbsence = field === "subject" && value === "__absent__";
+  const statusBefore = cell.status;
 
   if (field === "subject") {
     WEEKLY_PLAN.applyLessonSubjectChoice(cell, value);
@@ -144,8 +143,8 @@ function updateSelectedLessonField(field, value) {
     WEEKLY_RENDER.updatePrintLessonView(cellEl, cell);
   }
 
-  if (choosingAbsence) {
-    // Absence changes the cell layout; replace the interactive editor with its absence display.
+  if (cell.status !== statusBefore) {
+    // 状態（通常・欠課・振替）が変わるとセルの形が変わるため、表と詳細を描き直す。
     renderAllWithSelection();
     return;
   }
@@ -1434,6 +1433,12 @@ function bindEditorEvents() {
 
   document.addEventListener("input", function(event) {
     const target = event.target;
+
+    if (target.matches(".inline-subject")) {
+      // 教科プルダウンは change 側で処理する（input でも反映すると
+      // 状態変化の検出ができず、欠課・振替の表示に描き直されない）。
+      return;
+    }
 
     if (target.matches(".inline-edit")) {
       updateInlineCellField(target);
