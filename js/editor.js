@@ -291,6 +291,61 @@ function applyTimetableFromBulk() {
   setSaveStatus("時間割を" + applied.length + "コマに反映しました");
 }
 
+function makeNextWeek() {
+  const state = WEEKLY_STATE.state;
+  const plan = WEEKLY_PLAN.buildNextWeekPlan(state);
+  const range = plan.weekStart + "の週";
+  // 1/3 時間割の反映
+  if (!confirm("来週（" + range + "）を作ります。\n\n" +
+      "1/3 時間割の反映：空いている" + plan.timetableTargets.length + "コマへ教科を入れます。\n" +
+      "すでに入力があるコマは上書きしません。\n\n" +
+      "OKで次へ進みます。キャンセルすると何も変更しません。")) {
+    setSaveStatus("来週づくりをキャンセルしました");
+    return;
+  }
+  // 2/3 年間単元の候補
+  let applyUnits = false;
+  if (plan.unitCandidates.length) {
+    const bySubject = {};
+    plan.unitCandidates.forEach(function(candidate) {
+      const key = candidate.subject + "「" + candidate.unit + "」";
+      bySubject[key] = (bySubject[key] || 0) + 1;
+    });
+    const list = Object.keys(bySubject).map(function(key) {
+      return "・" + key + " ×" + bySubject[key] + "コマ";
+    }).join("\n");
+    applyUnits = confirm("2/3 年間単元の候補：" + plan.unitCandidates.length + "コマ分があります。\n" +
+      list + "\n\n単元名が空のコマにだけ入れます。入れますか？\n" +
+      "キャンセルすると単元名は入れずに次へ進みます。");
+  } else {
+    if (!confirm("2/3 年間単元の候補：この週に入れられる候補はありません。\n" +
+        "（年間単元を取り込むと、目安の月に合う単元名を提案できます）\n\nOKで次へ進みます。")) {
+      setSaveStatus("来週づくりをキャンセルしました");
+      return;
+    }
+  }
+  // 3/3 行事の確認
+  const kindLabel = { holiday: "祝日", closure: "休業", event: "行事" };
+  const eventList = plan.events.length
+    ? plan.events.map(function(entry) {
+        return "・" + entry.dateKey.slice(5).replace("-", "/") + " " +
+          (kindLabel[entry.kind] || "行事") + "「" + entry.name + "」";
+      }).join("\n")
+    : "・登録されている行事・祝日はありません";
+  if (!confirm("3/3 行事の確認：来週は" + plan.events.length + "件あります。\n" +
+      eventList + "\n\nOKで来週を開いて反映します。キャンセルすると何も変更しません。")) {
+    setSaveStatus("来週づくりをキャンセルしました");
+    return;
+  }
+  const applied = WEEKLY_PLAN.applyNextWeekPlan(state, { timetable: true, units: applyUnits });
+  selectedCell = null;
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  setSaveStatus("来週を作りました（時間割" + applied.timetableApplied + "コマ" +
+    (applied.unitsApplied ? "・単元名" + applied.unitsApplied + "コマ" : "") + "）");
+  return applied;
+}
+
 function placeBulkUnit() {
   const subject = document.getElementById("bulkUnitSubject")?.value || "";
   const unit = (document.getElementById("bulkUnitName")?.value || "").trim();
@@ -408,73 +463,29 @@ function addAnnualEntry() {
   setSaveStatus("年間予定を追加しました");
 }
 
-async function importNationalHolidays() {
+function importNationalHolidays() {
   const selectedWeek = WEEKLY_PLAN.fromISODate(WEEKLY_STATE.state.meta.weekStart);
   const schoolYear = selectedWeek.getMonth() >= 3 ? selectedWeek.getFullYear() : selectedWeek.getFullYear() - 1;
-  const button = document.getElementById("annualImportHolidays");
-  if (button) {
-    button.disabled = true;
-    button.textContent = "祝日データを取得中…";
+  // 祝日は内閣府の公表データを同梱した一覧から取り込む（外部取得はしない）。
+  // 日付を推測で作らず、収録範囲を超える年度は未収録の期間を知らせる。
+  const result = WEEKLY_PLAN.importNationalHolidaysToState(WEEKLY_STATE.state, schoolYear);
+  if (!result.total) {
+    alert(schoolYear + "年度の祝日は、内閣府データの収録範囲（" +
+      result.coverageEnd + "まで）にありません。\n" +
+      "推測では登録しないので、手動での祝日登録を利用してください。");
+    return;
   }
-
-  try {
-    const years = [schoolYear, schoolYear + 1];
-    const responses = await Promise.all(years.map(async function(year) {
-      const response = await fetch("https://mati0516.github.io/japan-holidays/year/" + year + ".json", {
-        method: "GET",
-        cache: "no-cache"
-      });
-      if (!response.ok) throw new Error("祝日データ（" + year + "年）を取得できませんでした。");
-      const data = await response.json();
-      if (!data || typeof data !== "object" || Array.isArray(data)) {
-        throw new Error("祝日データの形式を確認できませんでした。");
-      }
-      return data;
-    }));
-
-    const holidayMap = new Map();
-    responses.forEach(function(data) {
-      Object.keys(data).forEach(function(date) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(date) && typeof data[date] === "string" && data[date].trim()) {
-          holidayMap.set(date, data[date].trim());
-        }
-      });
-    });
-
-    const imported = [];
-    holidayMap.forEach(function(name, date) {
-      const dateYear = Number(date.slice(0, 4));
-      if (dateYear !== schoolYear && dateYear !== schoolYear + 1) return;
-      const month = Number(date.slice(5, 7));
-      if ((dateYear === schoolYear && month < 4) || (dateYear === schoolYear + 1 && month >= 4)) return;
-      if (WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, date)) return;
-      imported.push(WEEKLY_PLAN.createAnnualEntry({
-        startDate: date,
-        endDate: date,
-        kind: "holiday",
-        name: name
-      }));
-    });
-
-    if (!holidayMap.size) throw new Error("祝日データが空でした。");
-    WEEKLY_STATE.state.calendar.annual.push.apply(WEEKLY_STATE.state.calendar.annual, imported);
-    WEEKLY_STATE.queueSave();
-    renderAllWithSelection();
-    WEEKLY_RENDER.renderAnnualModal(WEEKLY_STATE.state);
-    setSaveStatus("祝日を" + imported.length + "件登録しました");
-    alert(imported.length
-      ? schoolYear + "年度の祝日を" + imported.length + "件登録しました。既存の行事・祝日は変更していません。"
-      : schoolYear + "年度の祝日はすでに登録済みです。追加はありませんでした。");
-  } catch (error) {
-    console.error("祝日データの取得に失敗しました", error);
-    alert("祝日データを取得できませんでした。インターネット接続を確認して、もう一度お試しください。\n手動での祝日登録はこれまでどおり利用できます。");
-  } finally {
-    if (document.getElementById("annualModal") && !document.getElementById("annualModal").classList.contains("hidden")) {
-      WEEKLY_RENDER.renderAnnualModal(WEEKLY_STATE.state);
-    }
-  }
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  WEEKLY_RENDER.renderAnnualModal(WEEKLY_STATE.state);
+  setSaveStatus("祝日を" + result.added + "件登録しました");
+  const incompleteNote = result.complete ? "" :
+    "\n※内閣府データの収録は" + result.coverageEnd + "までのため、それより後の祝日はまだ登録されていません。公表されたら、もう一度このボタンを押してください。";
+  alert((result.added
+    ? schoolYear + "年度の祝日を" + result.added + "件登録しました。手入力の行事・祝日は変更していません。"
+    : schoolYear + "年度の祝日はすでに登録済みです。追加はありませんでした。") + incompleteNote);
+  return result;
 }
-
 
 function parseAnnualCSVRows(text) {
   const source = String(text || "").replace(/^\uFEFF/, "");
@@ -798,6 +809,7 @@ function removeCustomRow(rowId) {
   if (!row) return;
   const label = state.settings.labels[rowId] || row.defaultLabel;
   if (!confirm("「" + label + "」の行と、その行に入力した内容をすべて削除します。よろしいですか？")) return;
+  if (!WEEKLY_STATE.ensureAutoBackup("行「" + label + "」の削除の前")) return;
   state.settings.customRows = state.settings.customRows.filter(item => item.id !== rowId);
   state.settings.rowOrder = state.settings.rowOrder.filter(id => id !== rowId);
   delete state.settings.visible[rowId];
@@ -894,12 +906,39 @@ function startNewSchoolYear() {
     setSaveStatus("年度更新をキャンセルしました");
     return;
   }
+  if (!WEEKLY_STATE.ensureAutoBackup("年度更新の前")) return;
   const next = WEEKLY_PLAN.buildNewSchoolYearState(WEEKLY_STATE.state);
   selectedCell = null;
   WEEKLY_STATE.replaceState(next, false);
   renderAllWithSelection();
   setSaveStatus("新しい年度を始めました");
   alert("新しい年度を始めました。\n年間予定と祝日は、年間予定画面から登録し直してください。");
+}
+
+function restoreAutoBackupFromSettings(id) {
+  const entry = (WEEKLY_STATE.listAutoBackups ? WEEKLY_STATE.listAutoBackups() : [])
+    .find(function(item) { return item.id === id; });
+  if (!entry) {
+    alert("控えが見つかりませんでした。画面を更新してから、もう一度お試しください。");
+    return;
+  }
+  const when = new Date(entry.createdAt).toLocaleString("ja-JP", {
+    year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"
+  });
+  if (!confirm(when + "の控え（" + entry.reason + "）に戻します。\n" +
+      "今の状態も控えとして残してから戻します。続けますか？")) return;
+  const result = WEEKLY_STATE.restoreAutoBackup(id);
+  if (!result.ok) {
+    if (result.reason === "backup-failed") {
+      alert("今の状態の控えを保存できないため、復元を中止しました。先にJSONを書き出してください。");
+    } else {
+      alert("控えを復元できませんでした。現在の週案は変更していません。");
+    }
+    return;
+  }
+  selectedCell = null;
+  renderAllWithSelection();
+  setSaveStatus("控えから復元しました");
 }
 
 let pendingAIInputPlan = null;
@@ -1317,6 +1356,12 @@ function bindEditorEvents() {
       return;
     }
 
+    const autoBackupRestore = event.target.closest("[data-auto-backup-restore]");
+    if (autoBackupRestore) {
+      restoreAutoBackupFromSettings(autoBackupRestore.dataset.autoBackupRestore);
+      return;
+    }
+
     if (event.target.closest("#newSchoolYear")) {
       startNewSchoolYear();
       return;
@@ -1329,6 +1374,11 @@ function bindEditorEvents() {
 
     if (event.target.closest("#emptyWeekCopyPrevious")) {
       copyPreviousWeekLessons();
+      return;
+    }
+
+    if (event.target.closest("#makeNextWeek")) {
+      makeNextWeek();
       return;
     }
 
@@ -1676,6 +1726,9 @@ window.WEEKLY_EDITOR = {
   parseAnnualCSV,
   serializeAnnualCSV,
   importAnnualCSVText,
+  restoreAutoBackupFromSettings,
+  importNationalHolidays,
+  makeNextWeek,
   bindEditorEvents,
   getSelectedCell,
   clearSelection,

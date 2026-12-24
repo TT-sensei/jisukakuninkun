@@ -732,6 +732,8 @@ html, body {
   }
 
   .workspace {
+    /* 画面用の2列グリッドを印刷に持ち込まない（横印刷でシートが左に寄るのを防ぐ） */
+    display: block;
     width: 100%;
     margin: 0;
   }

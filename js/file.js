@@ -73,6 +73,7 @@ function importWeeklyPlanFile(file) {
         setSaveStatus("読み込みをキャンセルしました");
         return;
       }
+      if (!WEEKLY_STATE.ensureAutoBackup("JSON読み込みの前")) return;
       const normalized = WEEKLY_PLAN.normalizeState(data);
       // Avoid rendering the old selected cell against the newly imported state.
       WEEKLY_STATE.replaceState(normalized, false);

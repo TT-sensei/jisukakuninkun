@@ -456,7 +456,22 @@ function renderHoursCards(state) {
       (excluded.length ? '<p class="dashboard-settings-note">集計対象外：' + escapeHTML(excluded.join("・")) + '（設定で変更できます）</p>' : '');
   }
 
-  const cards = subjects.map(function(subject) {
+  // 不足している教科を上に並べる（見通しの差が小さい順）。
+  // 標準時数が未登録で見通しを出せない教科は後ろに、元の教科順で置く。
+  const forecasts = {};
+  subjects.forEach(function(subject) {
+    forecasts[subject.id] = WEEKLY_PLAN.forecastForSubject(state, summary, subject.id, weeklyCounts);
+  });
+  const sortedSubjects = subjects.slice().sort(function(a, b) {
+    const fa = forecasts[a.id];
+    const fb = forecasts[b.id];
+    if (fa && fb) return fa.diff - fb.diff;
+    if (fa) return -1;
+    if (fb) return 1;
+    return 0;
+  });
+
+  const cards = sortedSubjects.map(function(subject) {
     const entry = summary.bySubject[subject.id];
     const hasTarget = Object.prototype.hasOwnProperty.call(targets, subject.id);
     const target = hasTarget ? targets[subject.id] : null;
@@ -485,6 +500,16 @@ function renderHoursCards(state) {
         (pace.weeklyTimetable ? '／時間割は週' + pace.weeklyTimetable + 'コマ' : '／時間割に登録なし') +
         '</span></div>'
       : '<div class="hours-pace"><span>標準時数が未登録のため、ペースは表示しません。</span></div>';
+    const forecast = forecasts[subject.id];
+    const forecastLine = forecast
+      ? '<div class="hours-forecast' + (forecast.diff < 0 ? " is-short" : forecast.diff > 0 ? " is-over" : "") + '">' +
+        '<strong>このペースだと年度末に ' +
+        (forecast.diff > 0 ? "＋" + forecast.diff : forecast.diff < 0 ? "−" + Math.abs(forecast.diff) : "±0") +
+        '時間</strong><span>（見通し ' + forecast.projected + '時間／標準 ' + forecast.target + '時間）</span>' +
+        '<small class="hours-forecast-method">計算方法：予定込み見込み ' + forecast.plannedTotal +
+        '時間 ＋ 残り' + forecast.remainingWeeks + '週を時間割どおり（週' + forecast.weeklyTimetable +
+        'コマ、予定済みのコマは除く）で ＋' + forecast.added + '時間。祝日・休業は除きます。</small></div>'
+      : '';
     const annualUnits = annualUnitsBySubject[subject.id];
     const annualUnitsLine = annualUnits
       ? '<div class="hours-annual-units">年間単元：' + annualUnits.count + '単元' +
@@ -521,6 +546,7 @@ function renderHoursCards(state) {
       '</div>' +
       '<div class="term-chips">' + termChips + '</div>' +
       paceLine +
+      forecastLine +
       annualUnitsLine +
     '</article>';
   }).join("");
@@ -858,6 +884,9 @@ function renderSidebar(state, selected) {
     '<section class="selection-card convenience-card dashboard-detail" data-dashboard-group="input"><div class="selection-card-head"><div><span class="eyebrow">QUICK TOOLS</span><h2>選択中のコマ</h2></div></div>' +
       detail + '</section>' +
 
+    '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">NEXT WEEK</span><h3>来週を作る</h3></div></div>' +
+      '<p class="dashboard-empty">金曜の来週づくりを、時間割の反映 → 年間単元の候補 → 行事の確認、の順に進めます。すでに入力があるコマは上書きしません。</p>' +
+      '<button type="button" class="secondary-button dashboard-action" id="makeNextWeek">来週を作る</button></section>' +
     '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">QUICK PLAN</span><h3>教科ごとの単元名を一括変更</h3></div></div>' +
       '<p class="dashboard-empty">教科と単元名を決めると、今週の週案にあるその教科の単元名をまとめて変更します。例：算数を選び「分数のわり算」と入力すると、今週の算数のコマがすべてその単元名になります。</p>' +
       '<label class="field"><span>教科</span><select id="bulkUnitSubject"><option value="">教科を選択</option>' +
@@ -935,6 +964,24 @@ function renderSidebar(state, selected) {
           escapeHTML(lastLabel) +
           (backup.due ? '<span class="backup-reminder">' + escapeHTML(backup.message) + '</span>' : '') +
           '</p>';
+      })() +
+      (function() {
+        const backups = (typeof WEEKLY_STATE !== "undefined" && WEEKLY_STATE.listAutoBackups)
+          ? WEEKLY_STATE.listAutoBackups() : [];
+        const items = backups.length
+          ? '<ul class="auto-backup-list">' + backups.map(function(entry) {
+              const when = new Date(entry.createdAt).toLocaleString("ja-JP", {
+                year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"
+              });
+              return '<li class="auto-backup-item"><span>' + escapeHTML(when) + '・' +
+                escapeHTML(entry.reason || "自動バックアップ") + '</span>' +
+                '<button type="button" class="ghost-button" data-auto-backup-restore="' +
+                escapeHTML(entry.id) + '">この控えに戻す</button></li>';
+            }).join("") + '</ul>'
+          : '<p class="dashboard-settings-note">控えはまだありません。</p>';
+        return '<div class="auto-backup-block"><h4 class="auto-backup-title">自動バックアップ（控え）</h4>' +
+          '<p class="dashboard-settings-note">JSON読み込み・年度更新・週を空にする・行の削除の直前に、この端末へ控えを残します。直近5件まで残り、ここから戻せます。控えを保存できないときは、操作を中止してお知らせします。</p>' +
+          items + '</div>';
       })() +
       '<label class="field dashboard-drive-field"><span>Google Driveの保管フォルダ</span><input id="driveFolderUrl" type="url" value="' + escapeHTML(getDriveFolderUrl()) + '" placeholder="DriveフォルダのURLを貼り付け"></label>' +
       '<div class="dashboard-data-actions"><button type="button" class="secondary-button" id="openDriveFolder">Google Driveを開く</button><button type="button" class="ghost-button" id="dashboardExport">JSONを書き出す</button><button type="button" class="ghost-button" id="dashboardImport">JSONを読み込む</button></div>' +
@@ -1130,7 +1177,7 @@ function renderAnnualModal(state) {
     '<div class="settings-modal-head"><div><span class="eyebrow">CALENDAR</span><h2 id="annualTitle">年間予定</h2><p>行事や祝日を登録すると、該当週の「行事予定」へ自動で表示します。祝日と休業（夏休みなどの長期休業）はその日の全コマを休日表示にし、時数のペース計算でも休業の週を除きます。</p></div>' +
       '<button type="button" class="ghost-button" id="annualClose">閉じる</button></div>' +
     '<section class="settings-section holiday-import-section"><div class="section-heading"><div><span class="eyebrow">HOLIDAYS</span><h3>' + (WEEKLY_PLAN.fromISODate(state.meta.weekStart).getMonth() >= 3 ? WEEKLY_PLAN.fromISODate(state.meta.weekStart).getFullYear() : WEEKLY_PLAN.fromISODate(state.meta.weekStart).getFullYear() - 1) + '年度の祝日</h3></div></div>' +
-      '<p class="settings-explain">無料の祝日データから、選択中の週が属する年度（4月〜翌年3月）の祝日を登録します。登録済みの行事は残し、同じ日付の祝日は重複登録しません。</p>' +
+      '<p class="settings-explain">内閣府が公表している祝日データ（' + WEEKLY_PLAN.NATIONAL_HOLIDAYS_COVERAGE_END + 'まで収録）から、選択中の週が属する年度（4月〜翌年3月）の祝日を登録します。インターネット接続は不要です。手入力の予定は上書きせず、同じ日付に祝日・休業がある日は追加しません。収録範囲を超える期間は推測で登録せず、その旨をお知らせします。</p>' +
       '<button type="button" class="header-button secondary-button" id="annualImportHolidays">祝日を自動登録</button>' +
       '<p class="mini-help">初回登録時はインターネット接続が必要です。登録後は端末に保存されます。</p></section>' +
     '<section class="settings-section annual-csv-section"><div class="section-heading"><div><span class="eyebrow">CSV</span><h3>年間予定をまとめて登録</h3></div></div>' +

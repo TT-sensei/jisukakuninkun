@@ -1,4 +1,6 @@
 const STORAGE_KEY = "tt-sensei-weekly-plan-v2";
+const AUTO_BACKUP_KEY = STORAGE_KEY + "-auto-backups";
+const AUTO_BACKUP_LIMIT = 5;
 
 function loadLocalState() {
   let raw = null;
@@ -57,6 +59,65 @@ function replaceState(nextState, dispatch = true, persist = true) {
 
 function resetState() {
   replaceState(WEEKLY_PLAN.defaultState());
+}
+
+// 自動バックアップ（控え）は保存データ本体とは別のキーに置く。
+// JSON書き出し・共有URLには含めず、保存形式の互換性にも影響しない。
+function listAutoBackups() {
+  try {
+    const raw = localStorage.getItem(AUTO_BACKUP_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(function(entry) {
+      return entry && typeof entry === "object" && entry.id && entry.state &&
+        typeof entry.state === "object";
+    }).slice(0, AUTO_BACKUP_LIMIT);
+  } catch (error) {
+    console.warn("自動バックアップの一覧を読み込めませんでした", error);
+    return [];
+  }
+}
+
+// 破壊的な操作の直前に現在の状態を控える。保存できなければ false を返し、
+// 呼び出し側が知らせてから操作を中止する（黙って進めない）。
+function createAutoBackup(reason) {
+  if (persistenceSuspended) return false;
+  try {
+    const entry = {
+      id: "backup-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
+      createdAt: new Date().toISOString(),
+      reason: String(reason || "自動バックアップ"),
+      state: JSON.parse(JSON.stringify(appState))
+    };
+    const next = [entry].concat(listAutoBackups()).slice(0, AUTO_BACKUP_LIMIT);
+    localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify(next));
+    // 書き込めたことを読み戻して確かめる（容量不足で黙って落ちる環境対策）。
+    const saved = listAutoBackups();
+    return saved.some(function(item) { return item.id === entry.id; });
+  } catch (error) {
+    console.warn("自動バックアップを保存できませんでした", error);
+    return false;
+  }
+}
+
+// 控えを残せないときは知らせて false。呼び出し側は操作を中止する。
+function ensureAutoBackup(reason) {
+  if (createAutoBackup(reason)) return true;
+  alert("端末内に控え（自動バックアップ）を保存できませんでした。\n" +
+    "保存領域がいっぱいの可能性があります。先にJSONを書き出してから、もう一度お試しください。\n" +
+    "操作は中止しました。現在の週案は変更していません。");
+  setSaveStatus("控えを保存できないため中止しました");
+  return false;
+}
+
+function restoreAutoBackup(id) {
+  const entry = listAutoBackups().find(function(item) { return item.id === id; });
+  if (!entry) return { ok: false, reason: "not-found" };
+  const restored = JSON.parse(JSON.stringify(entry.state));
+  // 復元で今の状態を失わないよう、復元前にも控えを残す。
+  if (!createAutoBackup("控えからの復元の前")) return { ok: false, reason: "backup-failed" };
+  replaceState(restored, false);
+  return { ok: true, entry: entry };
 }
 
 let saveTimer = null;
@@ -155,6 +216,11 @@ window.WEEKLY_STATE = {
   replaceState,
   resetState,
   queueSave,
+  createAutoBackup,
+  ensureAutoBackup,
+  listAutoBackups,
+  restoreAutoBackup,
+  AUTO_BACKUP_KEY,
   shiftWeek,
   setWeekStart,
   STORAGE_KEY

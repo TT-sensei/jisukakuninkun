@@ -3819,3 +3819,16 @@ body.share-view .transfer-badge {
     display: none;
   }
 }
+
+/* 自動バックアップ（控え）一覧 */
+.auto-backup-block { margin-top: 10px; }
+.auto-backup-title { margin: 0 0 4px; font-size: 13px; }
+.auto-backup-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.auto-backup-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.auto-backup-item .ghost-button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
+
+/* 時数の見通し */
+.hours-forecast { margin-top: 6px; font-size: 12px; }
+.hours-forecast.is-short strong { color: #b3261e; }
+.hours-forecast.is-over strong { color: #1e6b3a; }
+.hours-forecast-method { display: block; margin-top: 2px; color: var(--muted, #5b6672); font-size: 11px; }

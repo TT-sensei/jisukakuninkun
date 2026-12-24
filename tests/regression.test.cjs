@@ -394,9 +394,9 @@ test("annual holiday importer is available and keeps manual annual planning supp
   const editor = read("js/editor.js");
   assert.ok(render.includes("annualImportHolidays"));
   assert.ok(render.includes("祝日を自動登録"));
-  assert.ok(editor.includes("https://mati0516.github.io/japan-holidays/year/"));
-  assert.ok(editor.includes("WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, date)"));
+  assert.ok(editor.includes("importNationalHolidaysToState"));
   assert.ok(editor.includes("手動での祝日登録"));
+  assert.equal(editor.includes("mati0516"), false, "外部の祝日データ取得はしない");
 });
 
 
@@ -2001,4 +2001,262 @@ test("a save in another tab is imported instead of being overwritten", () => {
   }));
   assert.equal(context.WEEKLY_STATE.state.meta.teacherName, "編集中の名前");
   assert.equal(context.WEEKLY_STATE.state.meta.schoolName, "別タブで入力した学校名");
+});
+
+test("auto backups keep the latest five, restore, and abort when saving fails", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const local = plan.normalizeState({
+    meta: { weekStart: "2026-12-21", gradeClass: "6-1" },
+    cells: { "2026-12-21": { p1: { subject: "算数", unit: "比例" } } }
+  });
+  context.localStorage.setItem("tt-sensei-weekly-plan-v2", JSON.stringify(local));
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  const stateApi = context.WEEKLY_STATE;
+
+  for (let i = 1; i <= 7; i += 1) {
+    stateApi.state.meta.gradeClass = "控え" + i;
+    assert.equal(stateApi.createAutoBackup("テスト" + i), true);
+  }
+  const backups = stateApi.listAutoBackups();
+  assert.equal(backups.length, 5, "直近5件だけ残る");
+  assert.equal(backups[0].reason, "テスト7");
+  assert.equal(backups[4].reason, "テスト3");
+
+  // 復元すると、その時点の内容に戻り、復元前の状態も控えに残る
+  stateApi.state.meta.gradeClass = "復元前の今";
+  const target = backups.find((entry) => entry.reason === "テスト5");
+  const result = stateApi.restoreAutoBackup(target.id);
+  assert.equal(result.ok, true);
+  assert.equal(stateApi.state.meta.gradeClass, "控え5");
+  assert.equal(stateApi.listAutoBackups()[0].reason, "控えからの復元の前");
+  assert.equal(stateApi.listAutoBackups()[0].state.meta.gradeClass, "復元前の今");
+  assert.equal(JSON.parse(context.localStorage.getItem("tt-sensei-weekly-plan-v2")).meta.gradeClass, "控え5");
+
+  // 控えを保存できないときは知らせて false（呼び出し側が中止する）
+  const alerts = [];
+  context.alert = (message) => alerts.push(String(message));
+  const originalSetItem = context.localStorage.setItem;
+  context.localStorage.setItem = () => { throw new Error("quota"); };
+  assert.equal(stateApi.ensureAutoBackup("週を空にする前"), false);
+  assert.match(alerts.at(-1), /控え（自動バックアップ）を保存できませんでした/);
+  assert.match(alerts.at(-1), /操作は中止しました/);
+  context.localStorage.setItem = originalSetItem;
+
+  // 破壊的操作の直前に控えを取る配線
+  assert.match(read("js/file.js"), /ensureAutoBackup\("JSON読み込みの前"\)/);
+  assert.match(read("js/app.js"), /ensureAutoBackup\("週を空にする前"\)/);
+  assert.match(read("js/editor.js"), /ensureAutoBackup\("年度更新の前"\)/);
+  assert.match(read("js/editor.js"), /ensureAutoBackup\("行「" \+ label \+ "」の削除の前"\)/);
+  assert.match(read("js/render.js"), /data-auto-backup-restore/);
+  assert.match(read("js/render.js"), /直近5件/);
+});
+
+test("national holidays come from the embedded Cabinet Office data without overwriting manual entries", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  // 内閣府CSV（2026-12-24取得）の実データと一致すること
+  assert.equal(plan.NATIONAL_HOLIDAYS["2026-09-22"], "休日", "国民の休日");
+  assert.equal(plan.NATIONAL_HOLIDAYS["2026-05-06"], "休日", "振替休日");
+  assert.equal(plan.NATIONAL_HOLIDAYS["2027-03-22"], "休日");
+  assert.equal(plan.NATIONAL_HOLIDAYS_COVERAGE_END, "2027-11-23");
+
+  const year2026 = plan.nationalHolidaysForSchoolYear(2026);
+  assert.equal(year2026.complete, true, "2026年度は2027-03-31まで収録済み");
+  assert.ok(year2026.entries.some((entry) => entry.date === "2027-03-21" && entry.name === "春分の日"));
+  assert.equal(year2026.entries.some((entry) => entry.date === "2026-03-20"), false, "前年度分は含めない");
+
+  const year2027 = plan.nationalHolidaysForSchoolYear(2027);
+  assert.equal(year2027.complete, false, "2027年度後半は未収録として知らせる");
+  assert.equal(year2027.entries.at(-1).date, "2027-11-23");
+  assert.equal(plan.nationalHolidaysForSchoolYear(2030).entries.length, 0, "推測で日付を作らない");
+
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    cells: { "2026-12-21": {} },
+    calendar: { annual: [
+      { id: "manual-event", startDate: "2026-09-21", endDate: "2026-09-21", kind: "event", name: "手入力の行事" },
+      { id: "manual-holiday", startDate: "2026-11-03", endDate: "2026-11-03", kind: "holiday", name: "手入力の祝日名" }
+    ] }
+  });
+  const result = plan.importNationalHolidaysToState(state, 2026);
+  assert.equal(result.added, result.total - 1, "手入力の祝日がある日だけ追加しない");
+  assert.equal(result.skipped, 1);
+  const manualEvent = state.calendar.annual.find((entry) => entry.id === "manual-event");
+  assert.equal(manualEvent.name, "手入力の行事", "手入力の行事は上書きしない");
+  const manualHoliday = state.calendar.annual.filter((entry) => entry.startDate === "2026-11-03");
+  assert.equal(manualHoliday.length, 1);
+  assert.equal(manualHoliday[0].name, "手入力の祝日名");
+  // 2回目は何も増えない
+  const again = plan.importNationalHolidaysToState(state, 2026);
+  assert.equal(again.added, 0);
+});
+
+test("year-end forecast follows the timetable pace without double-counting planned weeks", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const cells = {
+    "2027-02-22": { p1: { subject: "算数" } }, // 実施 1
+    "2027-03-01": { p1: { subject: "算数" } }  // 表示中の週の予定 1
+  };
+  // 翌週（3/8の週）は月〜金すべて予定済み → その週は二重に足さない
+  for (const dateKey of ["2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12"]) {
+    cells[dateKey] = { p1: { subject: "算数" } };
+  }
+  const state = plan.normalizeState({
+    meta: { weekStart: "2027-03-01" },
+    settings: {
+      weekdays: [1, 2, 3, 4, 5], periodCount: 1, visible: { p1: true },
+      annualHours: { "算数": 20, "国語": 0 }
+    },
+    timetable: {
+      1: { 1: "算数" }, 2: { 1: "算数" }, 3: { 1: "算数" }, 4: { 1: "算数" }, 5: { 1: "算数" }
+    },
+    cells,
+    calendar: { annual: [
+      { id: "holiday", startDate: "2027-03-17", endDate: "2027-03-17", kind: "holiday", name: "祝日" }
+    ] }
+  });
+  const summary = plan.summarizeAnnualHours(state);
+  const forecast = plan.forecastForSubject(state, summary, "算数", plan.timetableWeeklyCounts(state));
+  // 残りの週は 3/8・3/15・3/22・3/29 の4週。予定込み見込みは 1+1+5=7時間。
+  // 追加分: 3/8週 0（予定済み）、3/15週 4（祝日1日を除く）、3/22週 5、3/29週 3（3/31まで）
+  assert.equal(forecast.remainingWeeks, 4);
+  assert.equal(forecast.plannedTotal, 7);
+  assert.equal(forecast.added, 12);
+  assert.equal(forecast.projected, 19);
+  assert.equal(forecast.diff, -1, "このペースだと年度末に−1時間");
+  assert.equal(plan.forecastForSubject(state, summary, "理科", {}), null, "標準時数未登録は対象外");
+
+  // 時数カードは不足している教科が上、計算方法も表示する
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const html = context.WEEKLY_RENDER.renderHoursCards(state);
+  assert.match(html, /このペースだと年度末に −1時間/);
+  assert.match(html, /計算方法：予定込み見込み 7時間 ＋ 残り4週を時間割どおり（週5コマ、予定済みのコマは除く）で ＋12時間/);
+  const cardNames = Array.from(html.matchAll(/hours-card-name"><i[^>]*><\/i>([^<]+)</g), (m) => m[1]);
+  assert.deepEqual(cardNames.slice(0, 2), ["算数", "国語"], "不足している算数が国語より上");
+});
+
+test("make next week previews timetable, annual unit candidates and events without overwriting input", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2, 3, 4, 5], periodCount: 2, visible: { p1: true, p2: true } },
+    timetable: { 1: { 1: "算数", 2: "国語" }, 2: { 1: "算数" } },
+    annualUnits: {
+      "算数": [{ name: "割合", month: 12 }, { name: "比例と反比例", month: 11 }],
+      "国語": [{ name: "鳥獣戯画を読む", month: 1 }]
+    },
+    cells: {
+      // 来週（12/28の週）月曜1時間目は入力済み → 上書きしない
+      "2026-12-28": { p1: { subject: "理科", unit: "てこのはたらき" } },
+      // 火曜1時間目は単元名だけ入力済み → 教科は入っても単元名は上書きしない
+      "2026-12-29": { p1: { subject: "", unit: "自分で入れた単元" } }
+    },
+    calendar: { annual: [
+      { id: "new-year", startDate: "2027-01-01", endDate: "2027-01-01", kind: "holiday", name: "元日" },
+      { id: "event", startDate: "2026-12-30", endDate: "2026-12-30", kind: "event", name: "大掃除" }
+    ] }
+  });
+
+  const preview = plan.buildNextWeekPlan(state);
+  assert.equal(preview.weekStart, "2026-12-28");
+  assert.equal(state.meta.weekStart, "2026-12-21", "下見では元の週を変えない");
+  // 時間割の反映先: 月2(国語)・火1(算数)。月1は入力済みで対象外
+  assert.equal(preview.timetableTargets.length, 2);
+  // 単元候補: 月2 国語（1月の目安）、火1は単元入力済みで候補なし
+  assert.equal(preview.unitCandidates.length, 1);
+  assert.equal(preview.unitCandidates[0].subject, "国語");
+  assert.equal(preview.unitCandidates[0].unit, "鳥獣戯画を読む");
+  assert.deepEqual(Array.from(preview.events, (entry) => entry.name), ["大掃除", "元日"]);
+
+  const applied = plan.applyNextWeekPlan(state, { timetable: true, units: true });
+  assert.equal(state.meta.weekStart, "2026-12-28");
+  assert.equal(applied.timetableApplied, 2);
+  assert.equal(applied.unitsApplied, 1);
+  assert.equal(plan.getCell(state, "2026-12-28", "p1").subject, "理科", "入力済みは上書きしない");
+  assert.equal(plan.getCell(state, "2026-12-28", "p1").unit, "てこのはたらき");
+  assert.equal(plan.getCell(state, "2026-12-28", "p2").subject, "国語");
+  assert.equal(plan.getCell(state, "2026-12-28", "p2").unit, "鳥獣戯画を読む");
+  assert.equal(plan.getCell(state, "2026-12-29", "p1").subject, "算数");
+  assert.equal(plan.getCell(state, "2026-12-29", "p1").unit, "自分で入れた単元", "単元名は上書きしない");
+
+  // 画面の配線（順番に確認する）
+  const editor = read("js/editor.js");
+  assert.match(editor, /1\/3 時間割の反映/);
+  assert.match(editor, /2\/3 年間単元の候補/);
+  assert.match(editor, /3\/3 行事の確認/);
+  assert.match(read("js/render.js"), /id="makeNextWeek"/);
+});
+
+test("print check lists empty subjects and units, and long weeks with 8 periods stay intact", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const render = context.WEEKLY_RENDER;
+
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { weekdays: [1, 2], periodCount: 2, visible: { p1: true, p2: true } },
+    cells: {
+      "2026-12-21": {
+        p1: { subject: "算数", unit: "" },
+        p2: { subject: "", unit: "" }
+      },
+      "2026-12-22": {
+        p1: { subject: "国語", unit: "物語文" },
+        p2: { subject: "体育", status: "absent", absent: true, originalSubject: "体育" }
+      }
+    }
+  });
+  const warnings = plan.collectPrintWarnings(state);
+  assert.equal(warnings.length, 2, "欠課は数えない");
+  assert.deepEqual(Array.from(warnings, (w) => w.kind), ["unit", "subject"]);
+  assert.match(warnings[0].label, /12\/21（月） 1時間目（算数）/);
+
+  // 印刷ボタンは確認を出してから印刷する（そのまま印刷もできる）
+  const app = read("js/app.js");
+  assert.match(app, /function requestPrint\(\)/);
+  assert.match(app, /印刷前の確認/);
+  assert.match(app, /このまま印刷しますか？/);
+  assert.match(app, /addEventListener\("click", requestPrint\)/);
+
+  // 長いお知らせ＋8時間目まで入れた週：A4縦・横とも縮小の下限で止まり、内容は切らない
+  for (const orientation of ["portrait", "landscape"]) {
+    const longCells = {};
+    for (const dateKey of ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]) {
+      longCells[dateKey] = {
+        event: { text: "とても長い行事予定の説明文です。".repeat(4) },
+        items: { text: "持ち物がたくさんあります。".repeat(4) }
+      };
+      for (let period = 1; period <= 8; period += 1) {
+        longCells[dateKey]["p" + period] = {
+          subject: "算数", unit: "とても長い単元名の説明がここに入ります。".repeat(2)
+        };
+      }
+    }
+    const longState = plan.normalizeState({
+      meta: { weekStart: "2026-12-21", notices: { "2026-12-21": "長いお知らせです。".repeat(40) } },
+      settings: { printOrientation: orientation, periodCount: 8 },
+      cells: longCells
+    });
+    longState.settings.visible.p7 = true;
+    longState.settings.visible.p8 = true;
+    const scale = render.printScaleForState(longState);
+    assert.ok(scale >= 0.78, orientation + " 縮小の下限を下回らない（文字を潰さない）");
+    assert.ok(Number.isFinite(render.estimatePrintHeightMm(longState)));
+    assert.equal(plan.collectPrintWarnings(longState).length, 0);
+  }
+  // 収まらない場合は行の境目で次ページへ流れるCSS（内容を切らない）
+  const css = read("styles.css");
+  assert.match(css, /\.print-sheet\s*\{[^}]*max-height:\s*none\s*!important/s);
+  assert.match(css, /\.weekly-table tr\s*\{\s*break-inside:\s*avoid/s);
+});
+
+test("print layout does not carry the screen two-column grid into the page", () => {
+  const workspaceCss = read("workspace.css");
+  const printBlock = workspaceCss.slice(workspaceCss.indexOf("@media print"));
+  assert.match(printBlock, /\.workspace\s*\{[^}]*display:\s*block/s,
+    "横印刷でシートが左の列だけに寄らないよう、印刷では1列にする");
 });

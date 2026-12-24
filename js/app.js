@@ -85,6 +85,7 @@ function renderApp() {
 
 function clearCurrentWeek() {
   if (!confirm("今週の入力をすべて空にします。よろしいですか？")) return;
+  if (!WEEKLY_STATE.ensureAutoBackup("週を空にする前")) return;
   const start = WEEKLY_PLAN.fromISODate(WEEKLY_STATE.state.meta.weekStart);
   for (let i = 0; i < 7; i += 1) {
     const d = new Date(start);
@@ -94,6 +95,40 @@ function clearCurrentWeek() {
   WEEKLY_PLAN.setWeekNotice(WEEKLY_STATE.state, "");
   WEEKLY_STATE.queueSave();
   window.WEEKLY_EDITOR.clearSelection();
+}
+
+function requestPrint() {
+  const state = WEEKLY_STATE.state;
+  const warnings = WEEKLY_PLAN.collectPrintWarnings(state);
+  const notes = [];
+  if (warnings.length) {
+    const subjectEmpty = warnings.filter(function(w) { return w.kind === "subject"; }).length;
+    const unitEmpty = warnings.length - subjectEmpty;
+    const examples = warnings.slice(0, 5).map(function(w) {
+      return "・" + w.label + (w.kind === "subject" ? "：教科が空" : "：単元名が空");
+    }).join("\n");
+    notes.push("空のコマが" + warnings.length + "件あります" +
+      (subjectEmpty ? "（教科が空 " + subjectEmpty + "件" : "（") +
+      (unitEmpty ? (subjectEmpty ? "・" : "") + "単元名が空 " + unitEmpty + "件" : "") + "）。\n" +
+      examples + (warnings.length > 5 ? "\n・ほか" + (warnings.length - 5) + "件" : ""));
+  }
+  // 自動縮小の下限でも1枚に収まらない見込みなら、そのことも知らせる（内容は切らない）。
+  if (window.WEEKLY_RENDER && WEEKLY_RENDER.estimatePrintHeightMm && WEEKLY_RENDER.printScaleForState) {
+    const landscape = state.settings.printOrientation === "landscape";
+    const printable = (landscape ? 210 : 297) - (state.settings.printMargin === "narrow" ? 8 : 14);
+    const height = WEEKLY_RENDER.estimatePrintHeightMm(state) * WEEKLY_RENDER.printScaleForState(state);
+    if (height > printable + 0.5) {
+      notes.push("内容が多いため、自動で縮小してもA4" + (landscape ? "横" : "縦") +
+        "1枚に収まらず、2枚目へ流れる見込みです。内容が切れることはありません。");
+    }
+  }
+  if (notes.length &&
+      !confirm("印刷前の確認\n\n" + notes.join("\n\n") + "\n\nこのまま印刷しますか？")) {
+    setSaveStatus("印刷をキャンセルしました");
+    return;
+  }
+  setSaveStatus("印刷画面を開いています");
+  window.print();
 }
 
 function goToToday() {
@@ -123,10 +158,7 @@ function bindAppEvents() {
 
   document.getElementById("newWeekButton").addEventListener("click", clearCurrentWeek);
 
-  document.getElementById("printButton").addEventListener("click", function() {
-    setSaveStatus("印刷画面を開いています");
-    window.print();
-  });
+  document.getElementById("printButton").addEventListener("click", requestPrint);
 
   const closeShare = document.getElementById("shareClose");
   if (closeShare) closeShare.addEventListener("click", function() {

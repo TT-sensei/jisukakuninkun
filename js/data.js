@@ -906,6 +906,88 @@ function createAnnualEntry(data = {}) {
   };
 }
 
+// 日本の祝日（国民の祝日・休日）。
+// 出典：内閣府「国民の祝日について」CSV
+// https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv
+// （2026-12-24に取得し、2024年〜2027年分をそのまま収録。収録は2027-11-23まで）
+// 日付は計算や推測で作らず、この一覧にあるものだけを使う。
+// 翌年分は毎年2月ごろ内閣府CSVへ追加されるため、新しい年度を使う前に
+// この一覧へ取り直して追加すること（未収録の期間は画面でも知らせる）。
+const NATIONAL_HOLIDAYS = {
+  "2024-01-01": "元日", "2024-01-08": "成人の日", "2024-02-11": "建国記念の日",
+  "2024-02-12": "休日", "2024-02-23": "天皇誕生日", "2024-03-20": "春分の日",
+  "2024-04-29": "昭和の日", "2024-05-03": "憲法記念日", "2024-05-04": "みどりの日",
+  "2024-05-05": "こどもの日", "2024-05-06": "休日", "2024-07-15": "海の日",
+  "2024-08-11": "山の日", "2024-08-12": "休日", "2024-09-16": "敬老の日",
+  "2024-09-22": "秋分の日", "2024-09-23": "休日", "2024-10-14": "スポーツの日",
+  "2024-11-03": "文化の日", "2024-11-04": "休日", "2024-11-23": "勤労感謝の日",
+  "2025-01-01": "元日", "2025-01-13": "成人の日", "2025-02-11": "建国記念の日",
+  "2025-02-23": "天皇誕生日", "2025-02-24": "休日", "2025-03-20": "春分の日",
+  "2025-04-29": "昭和の日", "2025-05-03": "憲法記念日", "2025-05-04": "みどりの日",
+  "2025-05-05": "こどもの日", "2025-05-06": "休日", "2025-07-21": "海の日",
+  "2025-08-11": "山の日", "2025-09-15": "敬老の日", "2025-09-23": "秋分の日",
+  "2025-10-13": "スポーツの日", "2025-11-03": "文化の日", "2025-11-23": "勤労感謝の日",
+  "2025-11-24": "休日", "2026-01-01": "元日", "2026-01-12": "成人の日",
+  "2026-02-11": "建国記念の日", "2026-02-23": "天皇誕生日", "2026-03-20": "春分の日",
+  "2026-04-29": "昭和の日", "2026-05-03": "憲法記念日", "2026-05-04": "みどりの日",
+  "2026-05-05": "こどもの日", "2026-05-06": "休日", "2026-07-20": "海の日",
+  "2026-08-11": "山の日", "2026-09-21": "敬老の日", "2026-09-22": "休日",
+  "2026-09-23": "秋分の日", "2026-10-12": "スポーツの日", "2026-11-03": "文化の日",
+  "2026-11-23": "勤労感謝の日", "2027-01-01": "元日", "2027-01-11": "成人の日",
+  "2027-02-11": "建国記念の日", "2027-02-23": "天皇誕生日", "2027-03-21": "春分の日",
+  "2027-03-22": "休日", "2027-04-29": "昭和の日", "2027-05-03": "憲法記念日",
+  "2027-05-04": "みどりの日", "2027-05-05": "こどもの日", "2027-07-19": "海の日",
+  "2027-08-11": "山の日", "2027-09-20": "敬老の日", "2027-09-23": "秋分の日",
+  "2027-10-11": "スポーツの日", "2027-11-03": "文化の日", "2027-11-23": "勤労感謝の日"
+};
+const NATIONAL_HOLIDAYS_COVERAGE_END = "2027-11-23";
+
+// 指定した年度（4月〜翌年3月）の祝日一覧。収録範囲を超える年度は
+// complete: false になり、未収録の期間を呼び出し側が知らせる。
+function nationalHolidaysForSchoolYear(schoolYear) {
+  const year = Number(schoolYear);
+  const start = year + "-04-01";
+  const end = (year + 1) + "-03-31";
+  const entries = Object.keys(NATIONAL_HOLIDAYS).sort()
+    .filter(function(date) { return date >= start && date <= end; })
+    .map(function(date) { return { date: date, name: NATIONAL_HOLIDAYS[date] }; });
+  return {
+    schoolYear: year,
+    entries: entries,
+    complete: end <= NATIONAL_HOLIDAYS_COVERAGE_END,
+    coverageEnd: NATIONAL_HOLIDAYS_COVERAGE_END
+  };
+}
+
+// 祝日を年間予定へ取り込む。手入力の予定は上書き・削除しない。
+// 同じ日に祝日・休業がすでにあれば、その日は追加しない（手入力を優先）。
+function importNationalHolidaysToState(state, schoolYear) {
+  const result = nationalHolidaysForSchoolYear(schoolYear);
+  let added = 0;
+  let skipped = 0;
+  result.entries.forEach(function(entry) {
+    if (getAnnualHolidayForDate(state, entry.date)) {
+      skipped += 1;
+      return;
+    }
+    state.calendar.annual.push(createAnnualEntry({
+      startDate: entry.date,
+      endDate: entry.date,
+      kind: "holiday",
+      name: entry.name
+    }));
+    added += 1;
+  });
+  return {
+    schoolYear: result.schoolYear,
+    added: added,
+    skipped: skipped,
+    total: result.entries.length,
+    complete: result.complete,
+    coverageEnd: result.coverageEnd
+  };
+}
+
 // ---- 時数管理（期首累計・学期別・ペース・予定/実施） ----
 
 function schoolYearOfDate(dateKey) {
@@ -1098,11 +1180,11 @@ function timetableWeeklyCounts(state) {
 
 // 残りの授業週数：表示中の週の翌週から年度終了日までの週のうち、
 // 休業（長期休業）で表示曜日のすべてが休みになる週を除いた数。
-function remainingSchoolWeeks(state) {
+function remainingSchoolWeekStarts(state) {
   const config = getTermConfig(state);
   const weekdays = state.settings.weekdays && state.settings.weekdays.length
     ? state.settings.weekdays : [1, 2, 3, 4, 5];
-  let weeks = 0;
+  const starts = [];
   const monday = fromISODate(state.meta.weekStart);
   monday.setDate(monday.getDate() + 7);
   while (toISODate(monday) <= config.yearEnd) {
@@ -1111,10 +1193,14 @@ function remainingSchoolWeeks(state) {
     const allClosure = dates.length > 0 && dates.every(function(dateKey) {
       return !!getAnnualClosureForDate(state, dateKey);
     });
-    if (dates.length && !allClosure) weeks += 1;
+    if (dates.length && !allClosure) starts.push(toISODate(monday));
     monday.setDate(monday.getDate() + 7);
   }
-  return weeks;
+  return starts;
+}
+
+function remainingSchoolWeeks(state) {
+  return remainingSchoolWeekStarts(state).length;
 }
 
 // 教科ごとのペース。残り時間は「予定込み見込み基準」（標準−見込み）。
@@ -1146,6 +1232,172 @@ function paceForSubject(state, summary, subjectId, remainingWeeks, weeklyCounts)
     weeklyTimetable: weekly,
     judgement: judgement
   };
+}
+
+// 年度末の見通し。「このペース」＝登録した時間割どおりに残りの週も
+// 授業が入るペースとして計算する。
+// 見通し ＝ 予定込み見込み（実施＋入力済みの予定）
+//          ＋ 残りの各週で「時間割のコマ数 − その週に予定済みのコマ数」の不足分
+// 祝日・休業の日は時間割のコマ数から除き、休業で全曜日休みの週は残りの週に数えない。
+// 予定済みの週を二重に数えないため、将来の週を入力済みでも見通しは膨らまない。
+function forecastForSubject(state, summary, subjectId, weeklyCounts) {
+  const target = state.settings.annualHours ? state.settings.annualHours[subjectId] : undefined;
+  const entry = summary.bySubject[subjectId];
+  if (target === undefined || target === null || !entry || !entry.counted) return null;
+  const weekly = (weeklyCounts || timetableWeeklyCounts(state))[subjectId] || 0;
+  const weekStarts = remainingSchoolWeekStarts(state);
+  const weekdays = state.settings.weekdays && state.settings.weekdays.length
+    ? state.settings.weekdays : [1, 2, 3, 4, 5];
+  let added = 0;
+  weekStarts.forEach(function(weekStart) {
+    let expected = 0;
+    let planned = 0;
+    getWeekDates(weekStart, weekdays).forEach(function(date) {
+      const dateKey = toISODate(date);
+      if (dateKey > summary.config.yearEnd) return;
+      if (getAnnualHolidayForDate(state, dateKey)) return;
+      for (let period = 1; period <= state.settings.periodCount; period += 1) {
+        const rowId = "p" + period;
+        if (state.settings.visible[rowId] === false) continue;
+        if (state.timetable && state.timetable[date.getDay()] &&
+            state.timetable[date.getDay()][period] === subjectId) expected += 1;
+        const day = state.cells && state.cells[dateKey] ? state.cells[dateKey] : {};
+        const cell = normalizeLessonCell(day[rowId]);
+        if (cell.subject === subjectId && isCountableLessonCell(state, dateKey, rowId, cell)) {
+          planned += 1;
+        }
+      }
+    });
+    added += Math.max(0, expected - planned);
+  });
+  const projected = entry.total + added;
+  return {
+    target: target,
+    plannedTotal: entry.total,
+    weeklyTimetable: weekly,
+    remainingWeeks: weekStarts.length,
+    added: added,
+    projected: projected,
+    diff: projected - target
+  };
+}
+
+// ---- 金曜の「来週を作る」 ----
+// 時間割の反映 → 年間単元の候補 → 行事の確認、の順に進めるための下見。
+// 下見は複製した状態で行い、元の状態は変えない。入力済みのコマは上書きしない。
+function nextWeekStartOf(state) {
+  const monday = fromISODate(state.meta.weekStart);
+  monday.setDate(monday.getDate() + 7);
+  return toISODate(monday);
+}
+
+function collectAnnualUnitCandidatesForWeek(state) {
+  const candidates = [];
+  const annual = normalizeAnnualUnits(state.annualUnits);
+  const month = currentWeekMonth(state);
+  getWeekDatesFromState(state).forEach(function(date) {
+    const dateKey = toISODate(date);
+    if (getAnnualHolidayForDate(state, dateKey)) return;
+    for (let period = 1; period <= state.settings.periodCount; period += 1) {
+      const rowId = "p" + period;
+      if (state.settings.visible[rowId] === false) continue;
+      const cell = getCell(state, dateKey, rowId);
+      if (!cell.subject || cell.absent || cell.status !== "normal") continue;
+      if (String(cell.unit || "").trim()) continue;
+      const units = annual[cell.subject] || [];
+      if (!units.length) continue;
+      // 目安の月がその週の月に合う単元を優先し、無ければ月が近い順の先頭を使う。
+      const sorted = units.slice().sort(function(a, b) {
+        return Math.abs(schoolMonthIndex(a.month) - schoolMonthIndex(month)) -
+          Math.abs(schoolMonthIndex(b.month) - schoolMonthIndex(month));
+      });
+      candidates.push({
+        dateKey: dateKey, rowId: rowId, subject: cell.subject,
+        unit: sorted[0].name, month: sorted[0].month
+      });
+    }
+  });
+  return candidates;
+}
+
+function buildNextWeekPlan(state) {
+  const weekStart = nextWeekStartOf(state);
+  const clone = normalizeState(JSON.parse(JSON.stringify(state)));
+  clone.meta.weekStart = weekStart;
+  const timetableTargets = previewTimetableApply(clone, clone.timetable);
+  applyTimetableToWeekData(clone, clone.timetable);
+  const unitCandidates = collectAnnualUnitCandidatesForWeek(clone);
+  const events = [];
+  const seen = new Set();
+  getWeekDatesFromState(clone).forEach(function(date) {
+    const dateKey = toISODate(date);
+    getAnnualEntriesForDate(clone, dateKey).forEach(function(entry) {
+      if (seen.has(entry.id)) return;
+      seen.add(entry.id);
+      events.push({
+        dateKey: dateKey, startDate: entry.startDate, endDate: entry.endDate,
+        kind: entry.kind, name: entry.name
+      });
+    });
+  });
+  return {
+    weekStart: weekStart,
+    timetableTargets: timetableTargets,
+    unitCandidates: unitCandidates,
+    events: events
+  };
+}
+
+// 確認が済んだ内容だけを反映して来週へ移動する。
+// 時間割は空きコマだけ、単元候補は単元名が空のコマだけに入れる。
+function applyNextWeekPlan(state, options) {
+  const opts = options || {};
+  const plan = buildNextWeekPlan(state);
+  state.meta.weekStart = plan.weekStart;
+  let timetableApplied = 0;
+  let unitsApplied = 0;
+  if (opts.timetable !== false) {
+    timetableApplied = applyTimetableToWeekData(state, state.timetable).length;
+  }
+  if (opts.units) {
+    plan.unitCandidates.forEach(function(candidate) {
+      const cell = getCell(state, candidate.dateKey, candidate.rowId);
+      if (cell.subject !== candidate.subject || cell.absent) return;
+      if (String(cell.unit || "").trim()) return;
+      cell.unit = candidate.unit;
+      unitsApplied += 1;
+    });
+  }
+  return {
+    weekStart: plan.weekStart,
+    timetableApplied: timetableApplied,
+    unitsApplied: unitsApplied,
+    events: plan.events
+  };
+}
+
+// 印刷前の確認。教科や単元名が空のコマを知らせる（印刷自体は止めない）。
+// 祝日・休業の日と欠課のコマは、空欄が意図どおりなので数えない。
+function collectPrintWarnings(state) {
+  const warnings = [];
+  getWeekDatesFromState(state).forEach(function(date) {
+    const dateKey = toISODate(date);
+    if (getAnnualHolidayForDate(state, dateKey)) return;
+    for (let period = 1; period <= state.settings.periodCount; period += 1) {
+      const rowId = "p" + period;
+      if (state.settings.visible[rowId] === false) continue;
+      const day = state.cells && state.cells[dateKey] ? state.cells[dateKey] : {};
+      const cell = normalizeLessonCell(day[rowId]);
+      if (cell.absent || cell.status === "absent") continue;
+      const label = formatAIInputDate(dateKey) + " " + period + "時間目";
+      if (!cell.subject) {
+        warnings.push({ dateKey: dateKey, rowId: rowId, period: period, kind: "subject", label: label });
+      } else if (!String(cell.unit || "").trim()) {
+        warnings.push({ dateKey: dateKey, rowId: rowId, period: period, kind: "unit", label: label + "（" + cell.subject + "）" });
+      }
+    }
+  });
+  return warnings;
 }
 
 function getDayType(state, dateKey) {
@@ -1944,12 +2196,23 @@ window.WEEKLY_PLAN = {
   timetableWeeklyCounts,
   remainingSchoolWeeks,
   paceForSubject,
+  remainingSchoolWeekStarts,
+  forecastForSubject,
+  nextWeekStartOf,
+  collectAnnualUnitCandidatesForWeek,
+  buildNextWeekPlan,
+  applyNextWeekPlan,
+  collectPrintWarnings,
   getDayType,
   setDayType,
   getAnnualEventTextForDate,
   getWeekNotice,
   setWeekNotice,
   createAnnualEntry,
+  NATIONAL_HOLIDAYS,
+  NATIONAL_HOLIDAYS_COVERAGE_END,
+  nationalHolidaysForSchoolYear,
+  importNationalHolidaysToState,
   parseAIInputText,
   validateAIInput,
   countAIInputOverwrites,
