@@ -847,6 +847,82 @@ function moveToAdjacentPlanCell(element, direction) {
   return true;
 }
 
+function importAIInputText(text) {
+  let data;
+  try {
+    data = WEEKLY_PLAN.parseAIInputText(text);
+  } catch (error) {
+    alert("仮入力JSONを読み込めませんでした。\n理由：" + error.message + "\n週案は変更していません。");
+    return { ok: false, errors: [error.message] };
+  }
+  const state = WEEKLY_STATE.state;
+  const result = WEEKLY_PLAN.validateAIInput(data, state);
+  if (result.errors.length) {
+    alert("仮入力JSONに問題があるため、反映していません。\n\n・" + result.errors.join("\n・") +
+      "\n\n直してから、もう一度読み込んでください。");
+    return { ok: false, errors: result.errors };
+  }
+  const plan = result.plan;
+  const overwrites = WEEKLY_PLAN.countAIInputOverwrites(state, plan);
+  const confirmLines = [];
+  if (plan.weekStart !== state.meta.weekStart) {
+    confirmLines.push("仮入力の週（" + plan.weekStart + "〜）へ移動して反映します。");
+  }
+  if (overwrites > 0) {
+    confirmLines.push("すでに入力がある" + overwrites + "件を上書きします。");
+  }
+  if (confirmLines.length && !confirm(confirmLines.join("\n") + "\n続けますか？")) {
+    setSaveStatus("AI仮入力をキャンセルしました");
+    return { ok: false, cancelled: true };
+  }
+  const applied = WEEKLY_PLAN.applyAIInput(state, plan);
+  WEEKLY_STATE.queueSave();
+  const textarea = document.getElementById("aiInputText");
+  if (textarea) textarea.value = "";
+  clearSelection();
+  const summary = "授業" + applied.lessons + "件・その他の行" + applied.texts + "件" +
+    (applied.notice ? "・お知らせ" : "") + "を反映しました";
+  setSaveStatus("AI仮入力を反映しました");
+  alert("AI仮入力を反映しました。\n" + summary + "。\n内容を確認して、必要なところを直してください。");
+  return { ok: true, applied: applied, overwrites: overwrites };
+}
+
+async function handleAIInputFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    importAIInputText(text);
+  } catch (error) {
+    alert("仮入力JSONファイルを読み込めませんでした。文字コードとファイル形式を確認してください。");
+  } finally {
+    const input = document.getElementById("aiInputFile");
+    if (input) input.value = "";
+  }
+}
+
+async function copyAIInputPrompt() {
+  const prompt = WEEKLY_PLAN.buildAIInputPrompt(WEEKLY_STATE.state);
+  try {
+    await navigator.clipboard.writeText(prompt);
+    setSaveStatus("AIへの頼み方をコピーしました");
+    alert("AIへの頼み方をコピーしました。\n普段使っているAIに貼り付けて、週案の内容を伝えてください。返ってきたJSONをここに貼り付けると反映できます。");
+  } catch (error) {
+    const textarea = document.getElementById("aiInputText");
+    if (textarea) {
+      textarea.value = prompt;
+      textarea.focus();
+      textarea.select();
+    }
+    alert("自動でコピーできなかったため、頼み方を入力欄に表示しました。選択してコピーしてください。");
+  }
+}
+
+function downloadAIInputExample() {
+  const example = WEEKLY_PLAN.buildAIInputExample(WEEKLY_STATE.state);
+  downloadText("AI仮入力の記入例.json", JSON.stringify(example, null, 2), "application/json;charset=utf-8");
+  setSaveStatus("記入例を書き出しました");
+}
+
 function bindEditorEvents() {
   document.addEventListener("click", function(event) {
     const dashboardTab = event.target.closest("[data-dashboard-tab]");
@@ -943,6 +1019,28 @@ function bindEditorEvents() {
 
     if (event.target.closest("#dashboardImport")) {
       const input = document.getElementById("importInput");
+      if (input) input.click();
+      return;
+    }
+
+    if (event.target.closest("#aiPromptCopy")) {
+      copyAIInputPrompt();
+      return;
+    }
+
+    if (event.target.closest("#aiExampleDownload")) {
+      downloadAIInputExample();
+      return;
+    }
+
+    if (event.target.closest("#aiInputApply")) {
+      const textarea = document.getElementById("aiInputText");
+      importAIInputText(textarea ? textarea.value : "");
+      return;
+    }
+
+    if (event.target.closest("#aiInputFileButton")) {
+      const input = document.getElementById("aiInputFile");
       if (input) input.click();
       return;
     }
@@ -1049,6 +1147,11 @@ function bindEditorEvents() {
       updateInlineSubject(target);
       return;
     }
+    if (target.id === "aiInputFile") {
+      const file = target.files && target.files[0];
+      handleAIInputFile(file);
+      return;
+    }
     if (target.id === "annualCSVInput") {
       const file = target.files && target.files[0];
       handleAnnualCSVFile(file);
@@ -1129,6 +1232,7 @@ function bindEditorEvents() {
 }
 
 window.WEEKLY_EDITOR = {
+  importAIInputText,
   parseAnnualCSV,
   serializeAnnualCSV,
   importAnnualCSVText,

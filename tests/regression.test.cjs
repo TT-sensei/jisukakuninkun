@@ -895,3 +895,133 @@ test("print fit estimate keeps a full week on one A4 page", () => {
   assert.ok(render.printScaleForState(large) > 1, "large font should scale up when it fits");
 });
 
+test("AI input parses fenced JSON and applies lessons, text rows, and notice", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2027-01-11" },
+    settings: {},
+    cells: {}
+  });
+  const text = [
+    "週案を作りました。",
+    "```json",
+    JSON.stringify({
+      "週の開始日": "2027-01-11",
+      "授業": [
+        { "日付": "2027-01-11", "時間目": 1, "教科": "算数", "単元": "比例と反比例" },
+        { "日付": "2027-01-12", "時間目": 3, "教科": "体育", "単元": "跳び箱運動", "欠課": true }
+      ],
+      "朝": { "2027-01-11": "読書" },
+      "持ち物": { "2027-01-12": "体操着" },
+      "下校": { "2027-01-11": "15:30" },
+      "お知らせ": "来週の持ち物を確認してください。"
+    }),
+    "```"
+  ].join("\n");
+
+  const data = plan.parseAIInputText(text);
+  const result = plan.validateAIInput(data, state);
+  assert.equal(result.errors.length, 0);
+  assert.equal(plan.countAIInputOverwrites(state, result.plan), 0);
+  const applied = plan.applyAIInput(state, result.plan);
+  assert.equal(applied.lessons, 2);
+  assert.equal(applied.texts, 3);
+  assert.equal(applied.notice, true);
+  assert.equal(plan.getCell(state, "2027-01-11", "p1").subject, "算数");
+  assert.equal(plan.getCell(state, "2027-01-11", "p1").unit, "比例と反比例");
+  assert.equal(plan.getCell(state, "2027-01-12", "p3").absent, true);
+  assert.equal(plan.getCell(state, "2027-01-11", "morning").text, "読書");
+  assert.equal(plan.getCell(state, "2027-01-12", "items").text, "体操着");
+  assert.equal(plan.getCell(state, "2027-01-11", "leaving").time, "15:30");
+  assert.equal(plan.getWeekNotice(state), "来週の持ち物を確認してください。");
+});
+
+test("AI input validation lists unknown subjects, out-of-range dates, and bad periods", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2027-01-11" },
+    settings: {},
+    cells: {}
+  });
+  const result = plan.validateAIInput({
+    "週の開始日": "2027-01-11",
+    "授業": [
+      { "日付": "2027-01-11", "時間目": 1, "教科": "英語", "単元": "Unit 7" },
+      { "日付": "2027-01-20", "時間目": 2, "教科": "算数", "単元": "分数" },
+      { "日付": "2027-01-12", "時間目": 9, "教科": "国語", "単元": "物語" },
+      { "日付": "2027-01-12", "時間目": 7, "教科": "国語", "単元": "物語" }
+    ],
+    "宿題": { "2027-01-11": "漢字ドリル" },
+    "下校": { "2027-01-11": "午後3時半" }
+  }, state);
+
+  assert.ok(result.errors.some((message) => message.includes("教科「英語」は使えません")));
+  assert.ok(result.errors.some((message) => message.includes("範囲外")));
+  assert.ok(result.errors.some((message) => message.includes("1〜8の整数")));
+  assert.ok(result.errors.some((message) => message.includes("7時間目は週案に表示されていません")));
+  assert.ok(result.errors.some((message) => message.includes("知らない項目「宿題」")));
+  assert.ok(result.errors.some((message) => message.includes("下校時刻")));
+  // Nothing is applied when validation fails; the plan only holds valid entries.
+  assert.equal(result.plan.lessons.length, 1);
+});
+
+test("AI input overwrite count and week move use the target week", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2027-01-11" },
+    settings: {},
+    cells: {
+      "2027-01-18": {
+        p1: { kind: "lesson", subject: "国語", unit: "物語", note: "", absent: false },
+        items: { kind: "text", text: "習字道具" }
+      }
+    }
+  });
+  plan.setWeekNotice(state, "既存のお知らせ", "2027-01-18");
+
+  const result = plan.validateAIInput({
+    "週の開始日": "2027-01-18",
+    "授業": [
+      { "日付": "2027-01-18", "時間目": 1, "教科": "算数", "単元": "分数" },
+      { "日付": "2027-01-18", "時間目": 2, "教科": "理科", "単元": "てこ" }
+    ],
+    "持ち物": { "2027-01-18": "体操着" },
+    "お知らせ": "新しいお知らせ"
+  }, state);
+
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.plan.weekStart, "2027-01-18");
+  // p1, items, and the notice already have content; p2 is empty.
+  assert.equal(plan.countAIInputOverwrites(state, result.plan), 3);
+  plan.applyAIInput(state, result.plan);
+  assert.equal(state.meta.weekStart, "2027-01-18");
+  assert.equal(plan.getCell(state, "2027-01-18", "p1").subject, "算数");
+  assert.equal(plan.getWeekNotice(state), "新しいお知らせ");
+});
+
+test("AI input example validates and prompt embeds the current week and subjects", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2027-01-11" },
+    settings: {},
+    cells: {}
+  });
+
+  const example = plan.buildAIInputExample(state);
+  assert.equal(plan.validateAIInput(example, state).errors.length, 0);
+  const prompt = plan.buildAIInputPrompt(state);
+  assert.ok(prompt.includes("2027-01-11"));
+  assert.ok(prompt.includes("2027-01-15"));
+  assert.ok(prompt.includes("外国語"));
+  assert.ok(prompt.includes("出力はJSONだけ"));
+  assert.throws(() => plan.parseAIInputText("JSONはありません"), /JSONが見つかりません/);
+  assert.throws(() => plan.parseAIInputText(""), /空です/);
+});

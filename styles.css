@@ -3408,3 +3408,48 @@ body.share-view .absence-label {
 body.share-view #planPreview .print-lesson {
   display: flex !important;
 }
+
+/* AI仮入力 ---------------------------------------------------------- */
+.dashboard-ai-actions {
+  grid-template-columns: 1.2fr 1fr;
+}
+
+.dashboard-ai-field {
+  margin-top: 10px;
+}
+
+.dashboard-ai-field textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dashboard-ai-example {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.dashboard-ai-example summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--muted, #5b6672);
+}
+
+.dashboard-ai-example pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #d8dde2);
+  border-radius: 10px;
+  background: #f7f9fb;
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+@media (max-width: 700px) {
+  .dashboard-ai-actions {
+    grid-template-columns: 1fr;
+  }
+}

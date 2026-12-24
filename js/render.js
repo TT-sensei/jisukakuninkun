@@ -463,6 +463,8 @@ function renderSummary(state) {
 function renderSidebar(state, selected) {
   const target = document.getElementById("editorPanel");
   if (!target) return;
+  const aiDraftEl = target.querySelector ? target.querySelector("#aiInputText") : null;
+  const aiDraft = aiDraftEl ? aiDraftEl.value : "";
   const activePane = ["input", "bulk", "hours", "schedule", "settings"].includes(target.dataset.activePane)
     ? target.dataset.activePane
     : "input";
@@ -631,6 +633,14 @@ function renderSidebar(state, selected) {
     '<div><div class="dashboard-section-head"><div><span class="eyebrow">TIMETABLE</span><h3>時間割</h3></div></div><p class="dashboard-timetable-status">' +
       (timetableTotal ? timetableTotal + "コマ登録済み" : "まだ登録されていません") + '</p><button type="button" class="secondary-button dashboard-action" id="sideTimetable">時間割を確認・登録</button></div></section>' +
 
+    '<section class="settings-section dashboard-ai-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">AI INPUT</span><h3>AIに仮入力してもらう</h3></div></div>' +
+      '<p class="dashboard-settings-note">普段使っているAIに「AIへの頼み方」を渡すと、週案の仮入力JSONを作ってもらえます。返ってきたJSONを貼り付けるか、ファイルで読み込むと、この週のマスへ反映されます。設定・時間割・年間予定は変更しません。</p>' +
+      '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="aiPromptCopy">AIへの頼み方をコピー</button><button type="button" class="ghost-button" id="aiExampleDownload">記入例JSONをダウンロード</button></div>' +
+      '<label class="field dashboard-ai-field"><span>AIが作った仮入力JSON</span><textarea id="aiInputText" rows="7" placeholder="AIの回答をそのまま貼り付けてください（コードブロック付きでも読み込めます）"></textarea></label>' +
+      '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="aiInputApply">貼り付けた内容を読み込む</button><button type="button" class="ghost-button" id="aiInputFileButton">JSONファイルを選ぶ</button><input id="aiInputFile" type="file" accept=".json,application/json" hidden></div>' +
+      '<details class="dashboard-ai-example"><summary>記入例を見る</summary><pre>' +
+      escapeHTML(JSON.stringify(WEEKLY_PLAN.buildAIInputExample(state), null, 2)) +
+      '</pre></details></section>' +
     '<section class="settings-section dashboard-data-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">DATA</span><h3>データを保管する</h3></div></div>' +
       '<p class="dashboard-settings-note">別の端末でも使うなら、JSONを書き出してGoogle Driveに保存しておくと安心です。</p>' +
       '<label class="field dashboard-drive-field"><span>Google Driveの保管フォルダ</span><input id="driveFolderUrl" type="url" value="' + escapeHTML(getDriveFolderUrl()) + '" placeholder="DriveフォルダのURLを貼り付け"></label>' +
@@ -638,6 +648,8 @@ function renderSidebar(state, selected) {
       '<p class="dashboard-settings-note dashboard-drive-note">このアプリからDriveへ直接保存するのではなく、JSONをDriveに保管する方式です。</p></section>' +
     '<section class="settings-section summary-tool-card dashboard-settings-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">SETTINGS</span><h3>週案の基本設定</h3></div>' +
       '<button type="button" class="ghost-button" id="openSettings">設定を開く</button></div><p class="dashboard-settings-note">曜日・授業時数・行の表示・印刷レイアウトを調整できます。</p></section>';
+  const aiTextEl = target.querySelector ? target.querySelector("#aiInputText") : null;
+  if (aiTextEl && aiDraft) aiTextEl.value = aiDraft;
   target.querySelectorAll("[data-dashboard-tab]").forEach(function(button) {
     const active = button.dataset.dashboardTab === activePane;
     button.classList.toggle("active", active);
