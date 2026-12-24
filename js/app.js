@@ -7,14 +7,16 @@ function updatePrintOrientationStyle() {
     document.head.appendChild(style);
   }
   const orientation = WEEKLY_STATE.state.settings.printOrientation === "landscape" ? "landscape" : "portrait";
-  style.textContent = "@media print { @page { size: A4 " + orientation + "; margin: 7mm; } }";
+  const margin = WEEKLY_STATE.state.settings.printMargin === "narrow" ? "4mm" : "7mm";
+  style.textContent = "@media print { @page { size: A4 " + orientation + "; margin: " + margin + "; } }";
 }
 
 function currentWeekLabel() {
   const start = WEEKLY_PLAN.fromISODate(WEEKLY_STATE.state.meta.weekStart);
   const dates = WEEKLY_PLAN.getWeekDatesFromState(WEEKLY_STATE.state);
   const end = dates.length ? dates[dates.length - 1] : start;
-  return (start.getMonth() + 1) + "/" + start.getDate() + "（月）〜" +
+  return WEEKLY_RENDER.formatWeekLabel(WEEKLY_STATE.state.meta.weekStart) + " " +
+    (start.getMonth() + 1) + "/" + start.getDate() + "（月）〜" +
     (end.getMonth() + 1) + "/" + end.getDate() + "（" +
     ["日","月","火","水","木","金","土"][end.getDay()] + "）";
 }

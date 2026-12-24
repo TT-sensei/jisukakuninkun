@@ -166,6 +166,10 @@ function defaultState() {
         notice: true
       },
       printOrientation: "portrait",
+      printFontSize: "normal",
+      printMargin: "normal",
+      holidayDisplay: "band",
+      printTheme: "pink",
       showTimeCount: true,
       annualHours: {}
     },
@@ -302,6 +306,16 @@ function normalizeState(raw) {
   validRowIds.forEach(id => { if (!seenOrder.has(id)) state.settings.rowOrder.push(id); });
   state.settings.periodCount = Math.min(8, Math.max(1, Number(state.settings.periodCount) || 6));
   state.settings.printOrientation = state.settings.printOrientation === "landscape" ? "landscape" : "portrait";
+  // 印刷まわりの新設定。旧データに無ければデフォルト値で読む。
+  state.settings.printFontSize = ["small", "normal", "large"].includes(state.settings.printFontSize)
+    ? state.settings.printFontSize : "normal";
+  state.settings.printMargin = state.settings.printMargin === "narrow" ? "narrow" : "normal";
+  state.settings.holidayDisplay = state.settings.holidayDisplay === "stripe" ? "stripe" : "band";
+  state.settings.printTheme = ["pink", "blue", "green", "yellow", "none"].includes(state.settings.printTheme)
+    ? state.settings.printTheme : "pink";
+  // 試作段階で入れた設定が残っていても、無害に落とす。
+  delete state.settings.showShareQR;
+  delete state.settings.lessonCellStyle;
 
   for (const date of getWeekDates(state.meta.weekStart, [0,1,2,3,4,5,6])) {
     const key = toISODate(date);

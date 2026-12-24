@@ -415,21 +415,6 @@ button { cursor: pointer; }
   min-height: 23px;
 }
 
-.subject-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 24px;
-  max-width: 96%;
-  padding: 2px 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--subject-color), #ffffff 70%);
-  background: color-mix(in srgb, var(--subject-color), #ffffff 90%);
-  color: var(--subject-color);
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-}
 
 .unit-name {
   margin-top: 6px;
@@ -1122,10 +1107,6 @@ button { cursor: pointer; }
   .row-lunch2 .plan-cell { min-height: 11mm; }
   .row-time .plan-cell { height: 11mm; }
 
-  .subject-pill {
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
 
   .cell-plus,
   .notice-plus,
@@ -2508,4 +2489,922 @@ body.share-view #planPreview .notice-footer-body {
   .toggle-chip span {
     min-height: 40px;
   }
+}
+
+/* 学習予定表の印刷形（2026-12-24） ------------------------------------ */
+/* 休業日の大きな文字・週表記・印刷調整の最終層。 */
+
+.plan-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.plan-heading-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.plan-date-range {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.plan-heading-side {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+
+/* 教科の色（画面の選択欄） */
+.inline-subject {
+  border: 1px solid color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 35%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 82%);
+  color: color-mix(in srgb, var(--subject-color, #66727e), #000000 22%);
+  text-align: center;
+  text-align-last: center;
+}
+
+
+
+.absence-label {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 44px;
+  color: #6b747b;
+  font-size: 13px;
+  font-weight: 850;
+  letter-spacing: .14em;
+}
+
+body.share-view .absence-label {
+  display: none !important;
+}
+
+/* 休業日・祝日の結合セル */
+.holiday-merged-cell {
+  vertical-align: middle;
+}
+
+.holiday-band {
+  position: static;
+  width: auto;
+  height: 100%;
+  min-height: 120px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 4px;
+  background: transparent;
+  border: 0;
+}
+
+.holiday-band::before {
+  content: none;
+}
+
+.holiday-band-label {
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #43302a;
+  font-size: clamp(28px, 3.2vw, 44px);
+  letter-spacing: .12em;
+}
+
+.holiday-display-band .holiday-day {
+  background: #fdf1ec !important;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.holiday-display-stripe .holiday-band-label {
+  padding: 12px 6px;
+  border: 1px solid #888e92;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 92%);
+  color: #4f565b;
+  font-size: clamp(20px, 2.4vw, 32px);
+}
+
+.holiday-manual-text {
+  text-align: center;
+}
+
+.holiday-inline-label {
+  padding: 8px 4px;
+  color: #43302a;
+  font-size: 17px;
+  font-weight: 900;
+  text-align: center;
+}
+
+/* 設定画面の印刷項目 */
+.print-setting-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.print-setting-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+@media (max-width: 620px) {
+  .print-setting-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+}
+
+@media print {
+  .absence-label {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-sizing: border-box;
+    padding: calc(2mm * var(--print-scale, 1)) calc(3mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .plan-heading {
+    padding: calc(1mm * var(--print-scale, 1)) calc(2mm * var(--print-scale, 1)) calc(2.5mm * var(--print-scale, 1));
+  }
+
+  .plan-heading h1 {
+    font-size: calc(19pt * var(--print-scale, 1));
+  }
+
+  .plan-date-range {
+    font-size: calc(9pt * var(--print-scale, 1));
+  }
+
+  .plan-kicker,
+  .teacher-name {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+
+
+  .print-sheet .date-head {
+    height: calc(14mm * var(--print-scale, 1));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .date-number {
+    font-size: calc(14pt * var(--print-scale, 1));
+  }
+
+  .date-week {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+
+  .print-sheet .corner-head,
+  .print-sheet .row-label {
+    width: calc(17mm * var(--print-scale, 1));
+    padding: calc(1mm * var(--print-scale, 1)) !important;
+    white-space: nowrap;
+  }
+
+  .print-sheet .row-label {
+    font-size: calc(9pt * var(--print-scale, 1));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet .row-text .plan-cell {
+    min-height: calc(7mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-event .plan-cell {
+    min-height: calc(9mm * var(--print-scale, 1));
+  }
+
+  .row-morning .plan-cell,
+  .row-break .plan-cell,
+  .row-lunch1 .plan-cell,
+  .row-lunch2 .plan-cell {
+    min-height: calc(7mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-lesson .plan-cell {
+    height: calc(18mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-items .plan-cell {
+    height: calc(15mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-time .plan-cell {
+    height: calc(8mm * var(--print-scale, 1));
+  }
+
+  .print-lesson {
+    padding: calc(1mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1));
+    text-align: center;
+  }
+
+  .print-subject {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border-left: 0;
+    background: transparent;
+  }
+
+
+  .print-unit {
+    margin-top: calc(1.2mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+    line-height: 1.3;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .print-text {
+    padding: calc(.8mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+
+  .print-time {
+    padding-top: calc(1.5mm * var(--print-scale, 1));
+    font-size: calc(10.5pt * var(--print-scale, 1));
+  }
+
+  .holiday-band {
+    min-height: 0;
+  }
+
+  .holiday-band-label {
+    font-size: calc(23pt * var(--print-scale, 1));
+  }
+
+  .holiday-display-stripe .holiday-band-label {
+    font-size: calc(16pt * var(--print-scale, 1));
+  }
+
+  .holiday-manual-text {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+
+  .print-sheet .notice-footer {
+    box-sizing: border-box;
+    min-height: calc(34mm * var(--print-scale, 1));
+    margin-top: calc(3mm * var(--print-scale, 1));
+    padding: calc(3.5mm * var(--print-scale, 1)) calc(4.5mm * var(--print-scale, 1));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .notice-board-head h2 {
+    font-size: calc(12pt * var(--print-scale, 1));
+  }
+
+  .notice-footer-body {
+    min-height: calc(20mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+    line-height: 1.5;
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: calc(17pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .date-head {
+    height: calc(11mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-text .plan-cell {
+    min-height: calc(5.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-event .plan-cell {
+    min-height: calc(7mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .row-morning .plan-cell,
+  html[data-orientation="landscape"] .row-break .plan-cell,
+  html[data-orientation="landscape"] .row-lunch1 .plan-cell,
+  html[data-orientation="landscape"] .row-lunch2 .plan-cell {
+    min-height: calc(5.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-lesson .plan-cell {
+    height: calc(12.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-items .plan-cell {
+    height: calc(11mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-time .plan-cell {
+    height: calc(6.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .notice-footer {
+    min-height: calc(26mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .notice-footer-body {
+    min-height: calc(14mm * var(--print-scale, 1));
+    font-size: calc(9pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .holiday-band-label {
+    font-size: calc(19pt * var(--print-scale, 1));
+  }
+}
+
+@media print {
+  /* 横向きは行高に合わせて文字と余白も詰める */
+  html[data-orientation="landscape"] .print-lesson {
+    padding: calc(.6mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+  }
+
+
+  html[data-orientation="landscape"] .print-unit {
+    margin-top: calc(.8mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-text {
+    padding: calc(.5mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+}
+
+.print-setting-row .segmented {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+/* Canva版学習予定表に寄せた紙面テーマ（2026-12-24） ------------------ */
+/* 背景色・季節モチーフ・教科色。主に印刷と共有表示。 */
+
+.print-sheet {
+  --sheet-bg: #fde3ea;
+  --sheet-accent: #d94f70;
+  --sheet-accent-dark: #8a2942;
+  --sheet-head-bg: #fff0f4;
+  --sheet-label-bg: #fff0f4;
+  --sheet-border: #c99aa6;
+  --sheet-notice-bg: #fffaf7;
+  --sheet-holiday-bg: #fff5f7;
+  --motif-main: #ef7d9b;
+  --motif-sub: #6bb6d6;
+  background: var(--sheet-bg);
+  border-radius: 14px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet.print-theme-blue {
+  --sheet-bg: #dceffb;
+  --sheet-accent: #2f8fb8;
+  --sheet-accent-dark: #175a76;
+  --sheet-head-bg: #eef8fd;
+  --sheet-label-bg: #eef8fd;
+  --sheet-border: #93bfd2;
+  --sheet-notice-bg: #fbfeff;
+  --sheet-holiday-bg: #f2fbff;
+  --motif-main: #57aed3;
+  --motif-sub: #ef7d9b;
+}
+
+.print-sheet.print-theme-green {
+  --sheet-bg: #dff2df;
+  --sheet-accent: #3d9a5f;
+  --sheet-accent-dark: #20603a;
+  --sheet-head-bg: #effaf0;
+  --sheet-label-bg: #effaf0;
+  --sheet-border: #98c4a2;
+  --sheet-notice-bg: #fdfff8;
+  --sheet-holiday-bg: #f4fdf4;
+  --motif-main: #62b97e;
+  --motif-sub: #e8a63c;
+}
+
+.print-sheet.print-theme-yellow {
+  --sheet-bg: #fdf0c4;
+  --sheet-accent: #d99a16;
+  --sheet-accent-dark: #7d5605;
+  --sheet-head-bg: #fff8dd;
+  --sheet-label-bg: #fff8dd;
+  --sheet-border: #d3ba78;
+  --sheet-notice-bg: #fffdf4;
+  --sheet-holiday-bg: #fffaf0;
+  --motif-main: #eab543;
+  --motif-sub: #62a66c;
+}
+
+.print-sheet.print-theme-none {
+  --sheet-bg: #ffffff;
+  --sheet-accent: #7a8a94;
+  --sheet-accent-dark: #42525c;
+  --sheet-head-bg: #f2f5f6;
+  --sheet-label-bg: #f5f3ef;
+  --sheet-border: #b9c4ca;
+  --sheet-notice-bg: #fffaf1;
+  --sheet-holiday-bg: #fdf3ee;
+  --motif-main: #9db4be;
+  --motif-sub: #c9a294;
+}
+
+/* 見出しと自前の季節モチーフ */
+.print-sheet .plan-heading {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 74px;
+  align-items: center;
+  gap: 6px;
+}
+
+.plan-decoration {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.plan-decoration svg {
+  display: block;
+  width: 62px;
+  height: auto;
+  overflow: visible;
+}
+
+.plan-decoration-right svg {
+  width: 46px;
+  opacity: .82;
+  transform: scaleX(-1);
+}
+
+.motif-flower circle {
+  fill: var(--motif-main);
+}
+
+.motif-flower .motif-center {
+  fill: #ffd65c;
+}
+
+.motif-stem {
+  fill: none;
+  stroke: #4c9668;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+
+.motif-leaf {
+  fill: #62b97e;
+}
+
+.motif-sun circle {
+  fill: #ffd65c;
+  stroke: #e8a63c;
+  stroke-width: 3;
+}
+
+.motif-sun path {
+  fill: none;
+  stroke: #e8a63c;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.motif-autumn-leaf {
+  fill: #e98a3a;
+}
+
+.motif-snow path {
+  fill: none;
+  stroke: var(--motif-sub);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.motif-dot {
+  fill: var(--sheet-accent);
+}
+
+.print-sheet .plan-heading-main {
+  text-align: center;
+}
+
+.print-sheet .plan-kicker {
+  color: var(--sheet-accent-dark);
+  font-weight: 750;
+  text-align: left;
+}
+
+.print-sheet .plan-heading h1 {
+  color: #252a30;
+  letter-spacing: .01em;
+}
+
+.print-sheet .plan-date-range {
+  color: var(--sheet-accent-dark);
+}
+
+.print-sheet .plan-heading-side {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
+.print-sheet .teacher-name {
+  color: var(--sheet-accent-dark);
+  font-weight: 750;
+  text-align: center;
+}
+
+/* 表の角丸とテーマ色 */
+.print-sheet .table-wrap {
+  border: 1.5px solid var(--sheet-border);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.print-sheet .weekly-table th,
+.print-sheet .weekly-table td {
+  border-color: var(--sheet-border);
+}
+
+.print-sheet .corner-head,
+.print-sheet .date-head {
+  background: var(--sheet-head-bg);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet .date-number {
+  color: #252a30;
+}
+
+.print-sheet .date-week {
+  color: var(--sheet-accent-dark);
+}
+
+.print-sheet .row-label {
+  background: var(--sheet-label-bg);
+  color: #333a40;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet .plan-cell {
+  background: #ffffff;
+}
+
+.print-sheet.holiday-display-band .holiday-day {
+  background: var(--sheet-holiday-bg) !important;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet .holiday-band-label {
+  color: var(--sheet-accent-dark);
+}
+
+/* 教科色（文字色は濃くして読みやすく） */
+
+.inline-subject {
+  border: 1.5px solid color-mix(in srgb, var(--subject-color, #b8c0c5), #000000 12%);
+  background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 42%);
+  color: color-mix(in srgb, var(--subject-color, #66727e), #000000 50%);
+  font-weight: 900;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+
+/* お知らせ欄 */
+.print-sheet .notice-footer {
+  border: 1.5px solid var(--sheet-border);
+  border-radius: 14px;
+  background: var(--sheet-notice-bg);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet .notice-board::before {
+  background: var(--sheet-accent);
+}
+
+.print-sheet .notice-board-head {
+  border-bottom-color: color-mix(in srgb, var(--sheet-border), #ffffff 45%);
+}
+
+.print-sheet .notice-board-head h2 {
+  color: var(--sheet-accent-dark);
+}
+
+/* 設定画面の背景色スウォッチ */
+.print-theme-options {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.theme-swatch {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: 50%;
+  vertical-align: -2px;
+}
+
+.theme-swatch-pink { background: #f8b9ca; }
+.theme-swatch-blue { background: #a9d9f2; }
+.theme-swatch-green { background: #a9dcb2; }
+.theme-swatch-yellow { background: #f7dc8a; }
+.theme-swatch-none { background: #ffffff; }
+
+@media (max-width: 620px) {
+  .print-sheet .plan-heading {
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+  }
+
+  .plan-decoration svg {
+    width: 44px;
+  }
+
+  .plan-decoration-right svg {
+    width: 34px;
+  }
+
+  .print-theme-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  html,
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet {
+    box-sizing: border-box;
+    min-height: 281mm;
+    padding: calc(3mm * var(--print-scale, 1)) calc(4mm * var(--print-scale, 1));
+    border-radius: 5mm;
+    background: var(--sheet-bg) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  html[data-print-margin="narrow"] .print-sheet {
+    min-height: 287mm;
+  }
+
+  html[data-orientation="landscape"] .print-sheet {
+    min-height: 194mm;
+  }
+
+  html[data-orientation="landscape"][data-print-margin="narrow"] .print-sheet {
+    min-height: 200mm;
+  }
+
+  .print-sheet .plan-heading {
+    grid-template-columns: calc(19mm * var(--print-scale, 1)) minmax(0, 1fr) calc(19mm * var(--print-scale, 1));
+    padding: 0 calc(1mm * var(--print-scale, 1)) calc(2.5mm * var(--print-scale, 1));
+  }
+
+  .plan-decoration svg {
+    width: calc(16mm * var(--print-scale, 1));
+  }
+
+  .plan-decoration-right svg {
+    width: calc(12mm * var(--print-scale, 1));
+  }
+
+  .plan-heading h1 {
+    font-size: calc(21pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: calc(19pt * var(--print-scale, 1));
+  }
+
+  .print-sheet .table-wrap {
+    overflow: hidden;
+    border-radius: calc(3.5mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .weekly-table th,
+  .print-sheet .weekly-table td {
+    border-color: var(--sheet-border);
+  }
+
+  .print-sheet .corner-head,
+  .print-sheet .date-head,
+  .print-sheet .row-label,
+  .print-sheet .plan-cell,
+  .print-sheet .notice-footer {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+@media print {
+  html[data-orientation="landscape"] .plan-decoration svg {
+    width: calc(13mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .plan-decoration-right svg {
+    width: calc(10mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: calc(18pt * var(--print-scale, 1));
+  }
+}
+
+/* 教科の色帯＋単元名は白地（2026-12-24） ------------------------------ */
+/* 丸いピルをやめ、セル上部を教科色の帯にし、その下は白地にする。 */
+
+/* 印刷・共有表示（通常画面では非表示のまま） */
+.print-lesson {
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  background: #ffffff;
+  text-align: center;
+}
+
+.print-subject {
+  flex: 0 0 auto;
+  padding: 3px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--subject-color, #b8c0c5), #000000 10%);
+  background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 42%);
+  color: color-mix(in srgb, var(--subject-color, #66727e), #000000 52%);
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-subject:empty {
+  display: none;
+}
+
+.subject-name {
+  display: block;
+}
+
+.print-unit {
+  flex: 1 1 auto;
+  display: grid;
+  align-items: center;
+  margin-top: 0;
+  padding: 4px 5px;
+  background: #ffffff;
+  color: #252a30;
+  font-size: 12.5px;
+  font-weight: 750;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* 欠課はグレーの帯＋斜線の白地 */
+.absence-cell .print-subject {
+  --subject-color: #7d878f;
+  background: color-mix(in srgb, #7d878f, #ffffff 55%);
+  color: #3f474e;
+}
+
+.absence-cell .print-lesson {
+  background: transparent;
+}
+
+.absence-cell .print-unit {
+  background: transparent;
+}
+
+.absence-label {
+  align-items: start;
+  min-height: 0;
+  padding: 4px 4px 5px;
+  border-bottom: 1px solid #c3c9cd;
+  background: color-mix(in srgb, #7d878f, #ffffff 55%);
+  color: #3f474e;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* 画面の週案プレビュー（インライン編集）も同じ形にする */
+.inline-lesson {
+  gap: 0;
+  padding: 0;
+  grid-template-rows: auto 1fr;
+}
+
+.inline-subject {
+  min-height: 27px;
+  padding: 3px 4px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--subject-color, #b8c0c5), #000000 10%);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 42%);
+  color: color-mix(in srgb, var(--subject-color, #66727e), #000000 52%);
+  font-size: 12px;
+  font-weight: 900;
+  text-align: center;
+  text-align-last: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.inline-unit {
+  min-height: 0;
+  height: 100%;
+  padding: 4px 5px;
+  border-radius: 0;
+  background: #ffffff;
+  text-align: center;
+}
+
+.inline-subject:hover {
+  border-color: transparent;
+  border-bottom-color: color-mix(in srgb, var(--subject-color, #b8c0c5), #000000 22%);
+  background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 34%);
+}
+
+.inline-unit:hover {
+  border-color: transparent;
+  background: #fffdf8;
+}
+
+.inline-subject:focus,
+.inline-unit:focus {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.inline-subject:focus {
+  background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 34%);
+}
+
+.inline-unit:focus {
+  background: #ffffff;
+}
+
+@media print {
+  .print-lesson {
+    padding: 0;
+  }
+
+  .print-subject {
+    padding: calc(.7mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+  }
+
+  .print-unit {
+    margin-top: 0;
+    padding: calc(1mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+    line-height: 1.3;
+  }
+
+  html[data-orientation="landscape"] .print-lesson {
+    padding: 0;
+  }
+
+  html[data-orientation="landscape"] .print-subject {
+    padding: calc(.5mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-unit {
+    margin-top: 0;
+    padding: calc(.7mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+}
+
+/* 印刷・共有表示では帯＋白地の縦並びで出す */
+@media print {
+  .print-lesson {
+    display: flex !important;
+  }
+}
+
+body.share-view #planPreview .print-lesson {
+  display: flex !important;
 }

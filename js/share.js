@@ -98,9 +98,12 @@ function mergeSharedWeekIntoLocal(shared) {
     cells: mergedCells
   };
 
-  if (Object.prototype.hasOwnProperty.call(incoming.meta || {}, "notice")) {
-    WEEKLY_PLAN.setWeekNotice(merged, incoming.meta.notice, incoming.meta.weekStart);
-  }
+  // normalizeStateで meta.notice は notices[週] へ移るため、そちらから受け取る。
+  WEEKLY_PLAN.setWeekNotice(
+    merged,
+    WEEKLY_PLAN.getWeekNotice(incoming, incoming.meta.weekStart),
+    incoming.meta.weekStart
+  );
 
   if (shared && Object.prototype.hasOwnProperty.call(shared, "calendar")) {
     merged.calendar = JSON.parse(JSON.stringify(incoming.calendar));
@@ -148,6 +151,7 @@ function bindShareEvents() {
   const shareURL = document.getElementById("shareURL");
   if (shareURL) shareURL.addEventListener("focus", function() { shareURL.select(); });
 }
+
 
 window.WEEKLY_SHARE = {
   createShareURL,

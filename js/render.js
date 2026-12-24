@@ -14,17 +14,97 @@ function formatJapaneseDate(date) {
 }
 
 function formatWeekLabel(weekStart) {
+  // 学校の「○月○週」表記。その月の1日を含む週を第1週とする。
+  // 週の木曜日が属する月で数えると、月またぎの週でも一貫する
+  // （例: 12/21の週は木曜が12/24なので12月4週、11/30の週は12月1週）。
   const monday = WEEKLY_PLAN.fromISODate(weekStart);
-  const weekOfMonth = Math.ceil(monday.getDate() / 7);
-  return (monday.getMonth() + 1) + "月第" + weekOfMonth + "週";
+  const thursday = new Date(monday);
+  thursday.setDate(monday.getDate() + 3);
+  const weekOfMonth = Math.ceil(thursday.getDate() / 7);
+  return (thursday.getMonth() + 1) + "月" + weekOfMonth + "週";
 }
 
-function subjectPill(subjectId) {
+function formatWeekDateRange(state) {
+  const dates = WEEKLY_PLAN.getWeekDatesFromState(state);
+  if (!dates.length) return "";
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  if (dates.length === 1) return formatJapaneseDate(first);
+  return formatJapaneseDate(first) + "〜" + formatJapaneseDate(last);
+}
+
+// 印刷レイアウトの高さ見積もり（mm）。styles.css の印刷用行高と対応させる。
+// 1枚に収めるための自動縮小率（--print-scale）を決めるために使う。
+const PRINT_LAYOUT_MM = {
+  portrait: { heading: 18, dateHead: 14, event: 9, text: 7, lesson: 18, items: 15, time: 8, notice: 43, padding: 10, pageHeight: 297 },
+  landscape: { heading: 18, dateHead: 11, event: 7, text: 5.5, lesson: 12.5, items: 11, time: 6.5, notice: 34, padding: 12, pageHeight: 210 }
+};
+
+function estimatePrintHeightMm(state) {
+  const layout = PRINT_LAYOUT_MM[state.settings.printOrientation === "landscape" ? "landscape" : "portrait"];
+  const heading = layout.heading;
+  let height = heading + layout.dateHead + layout.padding;
+  WEEKLY_PLAN.getVisibleRows(state).forEach(function(row) {
+    if (row.type === "lesson") height += layout.lesson;
+    else if (row.id === "event") height += layout.event;
+    else if (row.id === "items") height += layout.items;
+    else if (row.type === "time") height += layout.time;
+    else height += layout.text;
+  });
+  if (state.settings.visible.notice !== false) {
+    // お知らせ本文が長い場合は行数ぶんの高さを見込む（1行 約4.9mm）。
+    const noticeText = WEEKLY_PLAN.getWeekNotice(state);
+    const charsPerLine = state.settings.printOrientation === "landscape" ? 78 : 52;
+    const lines = noticeText.split("\n").reduce(function(sum, line) {
+      return sum + Math.max(1, Math.ceil(line.length / charsPerLine));
+    }, 0);
+    height += Math.max(layout.notice, 21 + lines * 4.9);
+  }
+  return height;
+}
+
+function printScaleForState(state) {
+  const desired = { small: 0.9, normal: 1, large: 1.12 }[state.settings.printFontSize] || 1;
+  const layout = PRINT_LAYOUT_MM[state.settings.printOrientation === "landscape" ? "landscape" : "portrait"];
+  const marginMm = state.settings.printMargin === "narrow" ? 4 : 7;
+  const printable = layout.pageHeight - marginMm * 2;
+  const fit = printable / estimatePrintHeightMm(state);
+  // 収まらない場合は自動で縮小する。下限を下回る場合は無理に潰さず、
+  // 2枚目へ流れる（内容は切らない）ことを許容する。
+  return Math.max(0.72, Math.min(desired, fit));
+}
+
+
+function seasonalDecoration(state, side) {
+  // Canva版の季節イラストの代わりに、自前の簡単なSVGモチーフで温かさを出す。
+  const monday = WEEKLY_PLAN.fromISODate(state.meta.weekStart);
+  const thursday = new Date(monday);
+  thursday.setDate(monday.getDate() + 3);
+  const month = thursday.getMonth() + 1;
+  let motif = "";
+  if (month >= 3 && month <= 5) {
+    motif = '<g class="motif-flower"><circle cx="32" cy="18" r="9"/><circle cx="18" cy="30" r="9"/><circle cx="46" cy="30" r="9"/><circle cx="24" cy="43" r="9"/><circle cx="40" cy="43" r="9"/><circle class="motif-center" cx="32" cy="31" r="7"/></g>' +
+      '<path class="motif-stem" d="M32 48 C31 56 29 61 25 66"/><path class="motif-leaf" d="M30 57 C20 52 15 54 12 61 C20 64 27 63 30 57Z"/>';
+  } else if (month >= 6 && month <= 8) {
+    motif = '<g class="motif-sun"><circle cx="32" cy="34" r="14"/>' +
+      '<path d="M32 6v9M32 53v9M6 34h9M49 34h9M14 16l6 6M44 46l6 6M50 16l-6 6M20 46l-6 6"/></g>' +
+      '<circle class="motif-dot" cx="12" cy="61" r="4"/><circle class="motif-dot" cx="52" cy="61" r="4"/>';
+  } else if (month >= 9 && month <= 11) {
+    motif = '<path class="motif-autumn-leaf" d="M32 5 C43 18 51 27 48 42 C45 55 36 62 25 60 C14 58 9 47 15 34 C19 25 26 16 32 5Z"/>' +
+      '<path class="motif-stem" d="M31 18 C29 34 27 49 21 65"/><circle class="motif-dot" cx="52" cy="57" r="4"/>';
+  } else {
+    motif = '<g class="motif-snow"><path d="M32 5v58M8 19l48 30M56 19L8 49M32 5l-8 9M32 5l8 9M32 63l-8-9M32 63l8-9M8 19l12 1M8 19l5 11M56 49l-12-1M56 49l-5-11M56 19l-12 1M56 19l-5 11M8 49l12-1M8 49l5-11"/></g>' +
+      '<circle class="motif-dot" cx="11" cy="61" r="4"/><circle class="motif-dot" cx="53" cy="8" r="3"/>';
+  }
+  return '<div class="plan-decoration plan-decoration-' + side + '" aria-hidden="true">' +
+    '<svg viewBox="0 0 64 70" focusable="false">' + motif + '</svg></div>';
+}
+
+function subjectBandLabel(subjectId) {
   if (!subjectId) return "";
   const subject = WEEKLY_PLAN.getSubject(subjectId);
   if (!subject) return "";
-  return '<span class="subject-pill" style="--subject-color:' + escapeHTML(subject.color) + '">' +
-    escapeHTML(subject.label) + "</span>";
+  return '<span class="subject-name">' + escapeHTML(subject.label) + "</span>";
 }
 
 
@@ -59,14 +139,18 @@ function renderLessonCell(state, dateKey, row) {
     }).join("");
 
   if (holiday || cell.absent) {
-    return '<td class="plan-cell lesson-cell holiday-day ' + (cell.absent ? "absence-cell " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
+    const absenceLabel = cell.absent && !holiday
+      ? '<div class="absence-label">欠課</div>' +
+        '<div class="print-lesson"><div class="print-subject"><span class="subject-name absence-name">欠課</span></div><div class="print-unit"></div></div>'
+      : '<div class="print-lesson"><div class="print-subject"></div><div class="print-unit"></div></div>';
+    return '<td class="plan-cell lesson-cell ' + (holiday ? "holiday-day " : "") + (cell.absent ? "absence-cell " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
       '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '" style="--subject-color:' +
       escapeHTML(subject ? subject.color : "#b8c0c5") + '">' +
-        '<div class="print-lesson"><div class="print-subject"></div><div class="print-unit"></div></div>' +
+        absenceLabel +
       '</td>';
   }
 
-  return '<td class="plan-cell lesson-cell ' + (cell.subject || cell.unit ? "has-content" : "is-empty") +
+  return '<td class="plan-cell lesson-cell ' + (cell.subject ? "has-subject " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
     '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '" style="--subject-color:' +
     escapeHTML(subject ? subject.color : "#b8c0c5") + '">' +
       '<div class="inline-lesson">' +
@@ -77,13 +161,13 @@ function renderLessonCell(state, dateKey, row) {
           '" placeholder="単元名（過去の入力から候補）" aria-label="単元名" list="unitSuggestions">' +
       '</div>' +
       '<div class="print-lesson">' +
-        '<div class="print-subject">' + escapeHTML(subject ? subject.label : "") + '</div>' +
+        '<div class="print-subject">' + subjectBandLabel(cell.subject) + '</div>' +
         '<div class="print-unit">' + escapeHTML(cell.unit || "") + '</div>' +
       '</div>' +
     '</td>';
 }
 
-function renderTextCell(state, dateKey, row) {
+function renderTextCell(state, dateKey, row, options) {
   const cell = WEEKLY_PLAN.getCell(state, dateKey, row.id);
   const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(state, dateKey);
   const annualEntries = row.id === "event" ? WEEKLY_PLAN.getAnnualEntriesForDate(state, dateKey) : [];
@@ -92,12 +176,13 @@ function renderTextCell(state, dateKey, row) {
   const displayText = [annualEventText, manualText].filter(Boolean).join("\n");
 
   if (holiday) {
-    // 休日名は「行事予定」の帯だけに表示し、朝・中休み・昼・持ち物などには重ねて表示しない
+    // 休日名は結合セル（renderWeekTable）の大きな文字で表示する。
+    // 授業行が無い構成では結合できないため、行事予定のセルに名前を出す。
     const holidayText = row.id === "event"
       ? [annualEntries.filter(function(entry) { return entry.kind !== "holiday"; }).map(function(entry) { return entry.name; }).join("\n"), manualText].filter(Boolean).join("\n")
       : "";
-    const holidayBand = row.id === "event"
-      ? '<div class="holiday-band"><div class="holiday-band-label">' + escapeHTML(holiday.name) + '</div></div>'
+    const holidayBand = row.id === "event" && !(options && options.holidayMerged)
+      ? '<div class="holiday-inline-label">' + escapeHTML(holiday.name) + '</div>'
       : '';
     return '<td class="plan-cell text-cell holiday-day ' + (holidayText ? "has-content" : "is-empty") +
       '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '">' +
@@ -141,8 +226,13 @@ function updatePrintLessonView(cellEl, cell) {
   cellEl.classList.toggle("absence-cell", !!cell.absent);
   const subjectEl = cellEl.querySelector(".print-subject");
   const unitEl = cellEl.querySelector(".print-unit");
-  if (subjectEl) subjectEl.textContent = subject ? subject.label : "";
+  if (subjectEl) {
+    subjectEl.innerHTML = cell.absent
+      ? '<span class="subject-name absence-name">欠課</span>'
+      : subjectBandLabel(cell.subject);
+  }
   if (unitEl) unitEl.textContent = cell.unit || "";
+  cellEl.classList.toggle("has-subject", !!cell.subject && !cell.absent);
   cellEl.classList.toggle("has-content", !!(cell.subject || cell.unit || cell.note) && !cell.absent);
   cellEl.classList.toggle("is-empty", !(cell.subject || cell.unit || cell.note) || !!cell.absent);
 }
@@ -188,13 +278,36 @@ function renderWeekTable(state) {
       '</th>';
   }).join("");
 
-  const body = rows.map(function(row) {
+  // 休業日・祝日は、先頭行から最後の授業行までを縦に結合し、
+  // 大きな文字で表示する（Canva版学習予定表の「冬休み！」の形）。
+  // 結合セルにすることで画面・印刷のどちらでも高さが正確に合う。
+  const lastLessonIndex = rows.reduce(function(found, row, index) {
+    return row.type === "lesson" ? index : found;
+  }, -1);
+
+  const body = rows.map(function(row, rowIndex) {
     const rowLabel = row.type === "lesson" ? row.defaultLabel : (label[row.labelKey] || label[row.id] || row.defaultLabel);
     const cells = dates.map(function(date) {
       const key = WEEKLY_PLAN.toISODate(date);
+      const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(state, key);
+      if (holiday && lastLessonIndex >= 0 && rowIndex <= lastLessonIndex) {
+        if (rowIndex > 0) return "";
+        const manualEvent = WEEKLY_PLAN.getCell(state, key, "event");
+        const extraText = [
+          WEEKLY_PLAN.getAnnualEntriesForDate(state, key)
+            .filter(function(entry) { return entry.kind !== "holiday"; })
+            .map(function(entry) { return entry.name; }).join("\n"),
+          manualEvent && manualEvent.text ? manualEvent.text : ""
+        ].filter(Boolean).join("\n");
+        return '<td class="plan-cell holiday-merged-cell holiday-day" rowspan="' + (lastLessonIndex + 1) +
+          '" data-date="' + escapeHTML(key) + '" data-row-id="' + row.id + '">' +
+          '<div class="holiday-band"><div class="holiday-band-label">' + escapeHTML(holiday.name) + '</div>' +
+          (extraText ? '<div class="holiday-manual-text">' + escapeHTML(extraText).replaceAll("\n", "<br>") + '</div>' : '') +
+          '</div></td>';
+      }
       if (row.type === "lesson") return renderLessonCell(state, key, row);
       if (row.type === "time") return renderTimeCell(state, key, row);
-      return renderTextCell(state, key, row);
+      return renderTextCell(state, key, row, { holidayMerged: lastLessonIndex >= 0 });
     }).join("");
     return '<tr class="plan-row row-' + row.type + ' row-' + row.id + '" data-row-id="' + row.id + '">' +
       '<th class="row-label">' + escapeHTML(rowLabel) + "</th>" + cells + "</tr>";
@@ -297,12 +410,19 @@ function renderPreview(state) {
   const noticeText = WEEKLY_PLAN.getWeekNotice(state);
 
   preview.innerHTML =
-    '<div class="print-sheet">' +
-      '<div class="plan-heading">' +
-        '<div class="plan-kicker">' + escapeHTML(state.meta.schoolName || "") + "</div>" +
-        '<h1>' + escapeHTML(state.meta.gradeClass || "") + ' <span>' + escapeHTML(formatWeekLabel(state.meta.weekStart)) +
-        '</span> <strong>' + escapeHTML(state.meta.title || "週案") + "</strong></h1>" +
-        (state.meta.teacherName ? '<div class="teacher-name">' + escapeHTML(state.meta.teacherName) + "</div>" : "") +
+    '<div class="print-sheet print-theme-' + (state.settings.printTheme || "pink") +
+      ' holiday-display-' + (state.settings.holidayDisplay === "stripe" ? "stripe" : "band") +
+      '">' +
+      '<div class="plan-heading">' + seasonalDecoration(state, "left") +
+        '<div class="plan-heading-main">' +
+          '<div class="plan-kicker">' + escapeHTML(state.meta.schoolName || "") + "</div>" +
+          '<h1>' + escapeHTML(state.meta.gradeClass || "") + ' <span>' + escapeHTML(formatWeekLabel(state.meta.weekStart)) +
+          '</span> <strong>' + escapeHTML(state.meta.title || "週案") + "</strong></h1>" +
+          '<div class="plan-date-range">' + escapeHTML(formatWeekDateRange(state)) + "</div>" +
+        "</div>" +
+        '<div class="plan-heading-side">' + seasonalDecoration(state, "right") +
+          (state.meta.teacherName ? '<div class="teacher-name">' + escapeHTML(state.meta.teacherName) + "</div>" : "") +
+        "</div>" +
       "</div>" +
       '<div class="table-wrap">' + renderWeekTable(state) + "</div>" + renderUnitSuggestionList(state) +
       (state.settings.visible.notice !== false ? 
@@ -317,44 +437,11 @@ function renderPreview(state) {
     "</div>";
 
   document.documentElement.dataset.orientation = state.settings.printOrientation;
-  positionHolidayOverlays();
+  document.documentElement.dataset.printFontSize = state.settings.printFontSize || "normal";
+  document.documentElement.dataset.printMargin = state.settings.printMargin || "normal";
+  document.documentElement.dataset.printTheme = state.settings.printTheme || "pink";
+  document.documentElement.style.setProperty("--print-scale", String(printScaleForState(state)));
   renderSummary(state);
-}
-
-function positionHolidayOverlays() {
-  const table = document.querySelector(".weekly-table");
-  if (!table) return;
-
-  table.querySelectorAll(".holiday-band").forEach(function(band) {
-    const cell = band.closest(".plan-cell");
-    if (!cell) return;
-
-    const bodyTop = table.querySelector("tbody");
-    if (!bodyTop) return;
-
-    const cellRect = cell.getBoundingClientRect();
-    const bodyRect = bodyTop.getBoundingClientRect();
-    const height = Math.max(120, Math.round(bodyRect.bottom - cellRect.top));
-
-    band.style.height = height + "px";
-  });
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("beforeprint", function() {
-    positionHolidayOverlays();
-  });
-  window.addEventListener("afterprint", function() {
-    positionHolidayOverlays();
-  });
-  if (window.matchMedia) {
-    const printMedia = window.matchMedia("print");
-    const handlePrintMedia = function(event) {
-      if (event.matches) positionHolidayOverlays();
-    };
-    if (printMedia.addEventListener) printMedia.addEventListener("change", handlePrintMedia);
-    else if (printMedia.addListener) printMedia.addListener(handlePrintMedia);
-  }
 }
 
 function renderSummary(state) {
@@ -615,10 +702,38 @@ function renderSettingsModal(state) {
           '<small>時間</small></label>';
       }).join("") + '</div></section>' +
     '<section class="settings-section"><div class="section-heading"><div><span class="eyebrow">PRINT</span><h3>印刷レイアウト</h3></div></div>' +
+      '<p class="settings-explain">表示する行は上の「週案の構成」の表示切替と連動します。行が多い場合は、1枚に収まるよう自動で少し縮小します。</p>' +
+      '<div class="print-setting-row"><span class="print-setting-label">向き</span>' +
       '<div class="segmented"><label><input type="radio" name="printOrientation" value="portrait"' +
         (state.settings.printOrientation === "portrait" ? " checked" : "") + '><span>A4 縦</span></label>' +
         '<label><input type="radio" name="printOrientation" value="landscape"' +
-        (state.settings.printOrientation === "landscape" ? " checked" : "") + '><span>A4 横</span></label></div></section>';
+        (state.settings.printOrientation === "landscape" ? " checked" : "") + '><span>A4 横</span></label></div></div>' +
+      '<div class="print-setting-row"><span class="print-setting-label">文字サイズ</span>' +
+      '<div class="segmented">' +
+      [["small", "小"], ["normal", "標準"], ["large", "大"]].map(function(item) {
+        return '<label><input type="radio" name="printFontSize" value="' + item[0] + '"' +
+          (state.settings.printFontSize === item[0] ? " checked" : "") + '><span>' + item[1] + '</span></label>';
+      }).join("") + '</div></div>' +
+      '<div class="print-setting-row"><span class="print-setting-label">余白</span>' +
+      '<div class="segmented">' +
+      [["narrow", "狭い"], ["normal", "標準"]].map(function(item) {
+        return '<label><input type="radio" name="printMargin" value="' + item[0] + '"' +
+          (state.settings.printMargin === item[0] ? " checked" : "") + '><span>' + item[1] + '</span></label>';
+      }).join("") + '</div></div>' +
+      '<div class="print-setting-row"><span class="print-setting-label">背景色</span>' +
+      '<div class="segmented print-theme-options">' +
+      [["pink", "ピンク"], ["blue", "水色"], ["green", "グリーン"], ["yellow", "イエロー"], ["none", "なし"]].map(function(item) {
+        return '<label><input type="radio" name="printTheme" value="' + item[0] + '"' +
+          (state.settings.printTheme === item[0] ? " checked" : "") +
+          '><span><i class="theme-swatch theme-swatch-' + item[0] + '"></i>' + item[1] + '</span></label>';
+      }).join("") + '</div></div>' +
+      '<div class="print-setting-row"><span class="print-setting-label">休業日・祝日の表示</span>' +
+      '<div class="segmented">' +
+      [["band", "大きな文字"], ["stripe", "斜線"]].map(function(item) {
+        return '<label><input type="radio" name="holidayDisplay" value="' + item[0] + '"' +
+          (state.settings.holidayDisplay === item[0] ? " checked" : "") + '><span>' + item[1] + '</span></label>';
+      }).join("") + '</div></div>' +
+      '<p class="settings-explain">背景色は印刷・共有表示の紙面全体に付きます。白黒印刷やインクを節約したい場合は「なし」を選んでください。</p></section>';
 }
 
 
@@ -680,6 +795,10 @@ function renderAnnualModal(state) {
 }
 
 window.WEEKLY_RENDER = {
+  formatWeekLabel,
+  formatWeekDateRange,
+  estimatePrintHeightMm,
+  printScaleForState,
   renderPreview,
   renderAnnualModal,
   renderSidebar,

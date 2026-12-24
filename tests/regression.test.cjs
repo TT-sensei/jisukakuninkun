@@ -136,6 +136,7 @@ test("shared URL opens read-only without overwriting local storage", () => {
 
   current.meta.gradeClass = "shared grade";
   plan.getCell(current, dateKey, "p1").unit = "shared unit";
+  plan.setWeekNotice(current, "shared notice", dateKey);
   const shareURL = context.WEEKLY_SHARE.createShareURL();
   current.meta.gradeClass = originalGrade;
   plan.getCell(current, dateKey, "p1").unit = originalUnit;
@@ -148,6 +149,7 @@ test("shared URL opens read-only without overwriting local storage", () => {
     plan.getCell(context.WEEKLY_STATE.state, dateKey, "p1").unit,
     "shared unit"
   );
+  assert.equal(plan.getWeekNotice(context.WEEKLY_STATE.state, dateKey), "shared notice");
   assert.equal(context.localStorage.getItem("tt-sensei-weekly-plan-v2"), localStorageBefore);
 
   context.WEEKLY_STATE.queueSave();
@@ -163,7 +165,9 @@ test("print CSS allows page flow, repeats table headings, and avoids clipping th
   assert.match(css, /\.weekly-table tr\s*\{\s*break-inside:\s*avoid/s);
   assert.doesNotMatch(css, /--holiday-band-height:\s*(?:170|175)mm\s*!important/);
   const render = read("js/render.js");
-  assert.match(render, /band\.style\.height\s*=\s*height\s*\+\s*"px"/);
+  // 休業日はJSで高さを測る帯ではなく、rowspan結合セルで表示する
+  assert.match(render, /holiday-merged-cell/);
+  assert.match(render, /rowspan="/);
 });
 
 
@@ -813,3 +817,81 @@ test("bulk unit update replaces every matching subject in the current week only"
   assert.equal(queued, 1);
   assert.equal(rerenders, 1);
 });
+
+
+test("print settings default safely for old data and reject invalid values", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const old = plan.normalizeState({ version: 7, meta: { weekStart: "2026-12-21" }, settings: {}, cells: {} });
+  assert.equal(old.settings.printFontSize, "normal");
+  assert.equal(old.settings.printMargin, "normal");
+  assert.equal(old.settings.holidayDisplay, "band");
+  assert.equal(old.settings.printTheme, "pink");
+  assert.equal(Object.hasOwn(old.settings, "lessonCellStyle"), false);
+
+  const invalid = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2026-12-21" },
+    settings: { printFontSize: "huge", printMargin: "wide", holidayDisplay: "dots", printTheme: "rainbow", lessonCellStyle: "full", showShareQR: true },
+    cells: {}
+  });
+  assert.equal(invalid.settings.printFontSize, "normal");
+  assert.equal(invalid.settings.printMargin, "normal");
+  assert.equal(invalid.settings.holidayDisplay, "band");
+  assert.equal(invalid.settings.printTheme, "pink");
+  assert.equal(Object.hasOwn(invalid.settings, "lessonCellStyle"), false);
+  assert.equal(Object.hasOwn(invalid.settings, "showShareQR"), false);
+
+  const chosen = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2026-12-21" },
+    settings: { printFontSize: "large", printMargin: "narrow", holidayDisplay: "stripe", printTheme: "blue" },
+    cells: {}
+  });
+  assert.equal(chosen.settings.printFontSize, "large");
+  assert.equal(chosen.settings.printMargin, "narrow");
+  assert.equal(chosen.settings.holidayDisplay, "stripe");
+  assert.equal(chosen.settings.printTheme, "blue");
+});
+
+test("week label counts the week containing the 1st as week 1", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const formatWeekLabel = context.WEEKLY_RENDER.formatWeekLabel;
+  assert.equal(formatWeekLabel("2026-12-21"), "12月4週");
+  assert.equal(formatWeekLabel("2026-11-30"), "12月1週");
+  assert.equal(formatWeekLabel("2026-12-28"), "12月5週");
+  assert.equal(formatWeekLabel("2027-01-04"), "1月1週");
+  assert.equal(formatWeekLabel("2026-09-28"), "10月1週");
+});
+
+test("print fit estimate keeps a full week on one A4 page", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const plan = context.WEEKLY_PLAN;
+  const render = context.WEEKLY_RENDER;
+
+  for (const orientation of ["portrait", "landscape"]) {
+    const state = plan.normalizeState({
+      version: 7,
+      meta: { weekStart: "2026-12-21" },
+      settings: { printOrientation: orientation, periodCount: 7 },
+      cells: {}
+    });
+    state.settings.visible.p7 = true;
+    const printable = (orientation === "portrait" ? 297 : 210) - 14;
+    const scale = render.printScaleForState(state);
+    assert.ok(scale <= 1, orientation + " scale should not exceed normal");
+    assert.ok(render.estimatePrintHeightMm(state) * scale <= printable + 0.001,
+      orientation + " estimated height should fit one page");
+  }
+
+  const large = plan.normalizeState({
+    version: 7,
+    meta: { weekStart: "2026-12-21" },
+    settings: { printFontSize: "large", periodCount: 6 },
+    cells: {}
+  });
+  assert.ok(render.printScaleForState(large) > 1, "large font should scale up when it fits");
+});
+

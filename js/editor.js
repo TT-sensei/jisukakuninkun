@@ -1113,7 +1113,18 @@ function bindEditorEvents() {
       updatePrintOrientationStyle();
       WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
       renderSettingsModalSafe();
+      return;
     }
+
+    if (target.name === "printFontSize" || target.name === "printMargin" || target.name === "holidayDisplay" || target.name === "printTheme") {
+      WEEKLY_STATE.state.settings[target.name] = target.value;
+      WEEKLY_STATE.queueSave();
+      updatePrintOrientationStyle();
+      WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
+      renderSettingsModalSafe();
+      return;
+    }
+
   });
 }
 
