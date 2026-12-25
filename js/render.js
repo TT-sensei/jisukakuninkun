@@ -643,7 +643,7 @@ function renderPreview(state) {
     ? '<div class="empty-week-guide" role="note"><strong>この週はまだ空です</strong>' +
       '<div class="empty-week-guide-actions">' +
       '<button type="button" class="secondary-button" id="emptyWeekTimetable">時間割から反映</button>' +
-      '<button type="button" class="ghost-button" id="emptyWeekCopyPrevious">前週をコピー</button>' +
+      '<button type="button" class="ghost-button" id="emptyWeekCopyPrevious">前の週からコピー</button>' +
       '</div></div>'
     : "";
 
@@ -898,8 +898,8 @@ function renderSidebar(state, selected) {
       '<p class="dashboard-settings-note">入力済みの単元名も変更されます。実行前に対象コマ数を確認します。</p>' +
       '<button type="button" class="secondary-button dashboard-action" id="bulkTimetableApply">時間割から空きコマへ反映</button>' +
       '<p class="dashboard-settings-note">空いているコマだけに入れます。実行前に対象コマ数を確認します。</p>' +
-      '<button type="button" class="ghost-button dashboard-action" id="copyPreviousWeekLessons">前週の授業を空きコマにコピー</button>' +
-      '<p class="dashboard-settings-note">現在の入力は上書きしません。</p></section>' +
+      '<button type="button" class="ghost-button dashboard-action" id="copyPreviousWeekLessons">前の週からコピー</button>' +
+      '<p class="dashboard-settings-note">前週だけでなく、入力のある過去の週から、授業・持ち物・下校などを選んでコピーできます。空いているところだけに入れるのが初期値です。</p></section>' +
 
     '<section class="dashboard-section" data-dashboard-group="hours"><div class="dashboard-section-head"><div><span class="eyebrow">SUBJECT HOURS</span><h3>教科別の時数</h3></div><span class="dashboard-count-total">' +
       total + '時間</span></div><div class="dashboard-subject-grid">' + (subjects || '<span class="count-empty">教科を入力すると、ここに集計されます</span>') + '</div></section>' +
@@ -981,7 +981,7 @@ function renderSidebar(state, selected) {
             }).join("") + '</ul>'
           : '<p class="dashboard-settings-note">控えはまだありません。</p>';
         return '<div class="auto-backup-block"><h4 class="auto-backup-title">自動バックアップ（控え）</h4>' +
-          '<p class="dashboard-settings-note">JSON読み込み・年度更新・週を空にする・行の削除の直前に、この端末へ控えを残します。直近5件まで残り、ここから戻せます。控えを保存できないときは、操作を中止してお知らせします。</p>' +
+          '<p class="dashboard-settings-note">JSON読み込み・年度更新・週を空にする・行の削除・週のコピーの直前に、この端末へ控えを残します。直近5件まで残り、ここから戻せます。控えを保存できないときは、操作を中止してお知らせします。</p>' +
           items + '</div>';
       })() +
       '<label class="field dashboard-drive-field"><span>Google Driveの保管フォルダ</span><input id="driveFolderUrl" type="url" value="' + escapeHTML(getDriveFolderUrl()) + '" placeholder="DriveフォルダのURLを貼り付け"></label>' +

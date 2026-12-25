@@ -1899,7 +1899,8 @@ test("share confirmation, settings sections and print safeguards are wired", () 
   assert.match(render, /annual-derived-mark/);
   assert.doesNotMatch(render, /年間予定：/);
   assert.match(editor, /buildAIInputDiff/);
-  assert.match(editor, /previewPreviousWeekLessons/);
+  assert.match(editor, /openCopyWeekModal/);
+  assert.match(editor, /previewWeekCopy/);
   assert.match(styles, /settings-group-tab\.active/);
   assert.match(styles, /break-inside: avoid/);
   assert.match(styles, /\.setup-guide-step span/);
@@ -2464,4 +2465,93 @@ test("subject stamp fills lesson cells repeatedly and view mode separates input 
   assert.match(css, /@media print \{\s*\.subject-stamp-bar/);
   const editor = read("js/editor.js");
   assert.doesNotMatch(editor, /testHighlight/);
+});
+
+test("week copy reuses any saved week by category, without notes or absence marks", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    version: 7,
+    meta: {
+      weekStart: "2026-12-21",
+      notices: { "2026-12-07": "古いお知らせ", "2026-12-21": "今週のお知らせ" }
+    },
+    settings: { weekdays: [1, 2], periodCount: 2, visible: { p1: true, p2: true } },
+    cells: {
+      // 2週前（任意週の再利用元）
+      "2026-12-07": {
+        event: { text: "行事はコピーしない" },
+        morning: { text: "読書" },
+        p1: { subject: "国語", unit: "漢字", note: "秘密のメモ", status: "transfer", originalSubject: "算数" },
+        p2: { subject: "体育", unit: "跳び箱", note: "欠課の理由", status: "absent", absent: true, originalSubject: "体育" },
+        items: { text: "体操着" },
+        leaving: { time: "15:30" }
+      },
+      "2026-12-08": {
+        p1: { subject: "算数", unit: "割合" },
+        items: { text: "水筒" },
+        leaving: { time: "14:40" }
+      },
+      // 前週（空に近い週は候補に出るが、2週前より新しい順で先に来る）
+      "2026-12-14": { morning: { text: "学習" } },
+      // 今週：月曜1時間目と持ち物は入力済み、火曜は祝日
+      "2026-12-21": {
+        p1: { subject: "理科", unit: "てこ" },
+        items: { text: "絵の具セット" }
+      }
+    },
+    calendar: { annual: [{ id: "holiday-copy-week", startDate: "2026-12-22", endDate: "2026-12-22", kind: "holiday", name: "祝日" }] }
+  });
+
+  // 候補は入力のある週だけ・新しい順・表示中の週は除く
+  const weeks = plan.listCopyableWeeks(state);
+  assert.deepEqual(Array.from(weeks, week => week.weekStart), ["2026-12-14", "2026-12-07"]);
+  assert.equal(weeks[1].counts.lessons, 2, "欠課コマは数えない");
+  assert.equal(weeks[1].counts.items, 2);
+  assert.equal(weeks[1].counts.leaving, 2);
+  assert.equal(weeks[1].counts.notice, 1);
+
+  // 初期値（お知らせオフ・上書きなし）: 空いているところだけ
+  const preview = plan.previewWeekCopy(state, "2026-12-07", {});
+  assert.equal(preview.byCategory.lessons, 0, "入力済み・祝日・欠課元は対象外");
+  assert.equal(preview.byCategory.life, 1, "朝だけ入る");
+  assert.equal(preview.byCategory.items, 0, "入力済みの持ち物は上書きしない");
+  assert.equal(preview.byCategory.leaving, 1);
+  assert.equal(preview.byCategory.notice, 0, "お知らせは初期値オフ");
+  assert.equal(preview.overwrites, 0);
+
+  // お知らせと上書きを選んだ場合
+  const full = plan.previewWeekCopy(state, "2026-12-07", { notice: true, overwrite: true });
+  assert.equal(full.byCategory.lessons, 1, "振替元は実施教科で上書きできる");
+  assert.equal(full.byCategory.items, 1);
+  assert.equal(full.byCategory.notice, 1);
+  assert.equal(full.overwrites, 3, "授業・持ち物・お知らせの3件が上書き");
+  const applied = plan.copyWeek(state, "2026-12-07", { notice: true, overwrite: true });
+  assert.equal(applied.total, full.total, "プレビューと実行の件数が一致する");
+  const mondayP1 = plan.getCell(state, "2026-12-21", "p1");
+  assert.equal(mondayP1.subject, "国語");
+  assert.equal(mondayP1.unit, "漢字");
+  assert.equal(mondayP1.note, "", "授業メモは複製しない");
+  assert.equal(mondayP1.status, "normal", "振替の印は複製しない");
+  assert.equal(plan.getCell(state, "2026-12-21", "morning").text, "読書");
+  assert.equal(plan.getCell(state, "2026-12-21", "items").text, "体操着");
+  assert.equal(plan.getCell(state, "2026-12-21", "leaving").time, "15:30");
+  assert.equal(plan.getCell(state, "2026-12-21", "event").text, "", "行事予定は複製しない");
+  assert.equal(plan.getCell(state, "2026-12-22", "p1").subject, "", "祝日には入れない");
+  assert.equal(plan.getWeekNotice(state), "古いお知らせ");
+
+  // 同じ週・不正な週からはコピーしない
+  assert.equal(plan.previewWeekCopy(state, "2026-12-21", { notice: true, overwrite: true }).total, 0);
+  assert.equal(plan.previewWeekCopy(state, "not-a-date", {}).total, 0);
+
+  // 画面の配線
+  const html = read("index.html");
+  const editor = read("js/editor.js");
+  const render = read("js/render.js");
+  assert.match(html, /id="copyWeekModal"/);
+  assert.match(html, /id="copyWeekApply"/);
+  assert.match(editor, /listCopyableWeeks/);
+  assert.match(editor, /ensureAutoBackup\("週のコピーの前"\)/, "実行前に控えを残す");
+  assert.match(editor, /notice: false, overwrite: false/, "初期値は安全側");
+  assert.match(render, /前の週からコピー/);
 });

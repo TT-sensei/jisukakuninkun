@@ -125,6 +125,24 @@
     </div>
   </div>
 
+  <div id="copyWeekModal" class="settings-modal hidden" role="dialog" aria-modal="true" aria-labelledby="copyWeekTitle">
+    <div class="settings-dialog copy-week-dialog">
+      <div class="settings-modal-head">
+        <div>
+          <span class="eyebrow">COPY WEEK</span>
+          <h2 id="copyWeekTitle">前の週からコピー</h2>
+          <p>コピー元の週と、コピーする範囲を選んでください。欠課・振替の印と授業メモ、行事予定はコピーされません。</p>
+        </div>
+        <button id="copyWeekClose" class="ghost-button" type="button">閉じる</button>
+      </div>
+      <div id="copyWeekBody" class="copy-week-body"></div>
+      <div class="dialog-actions">
+        <button id="copyWeekCancel" class="ghost-button" type="button">キャンセル</button>
+        <button id="copyWeekApply" class="header-button primary" type="button">この内容でコピーする</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/data.js"></script>
   <script src="js/state.js"></script>
   <script src="js/render.js"></script>

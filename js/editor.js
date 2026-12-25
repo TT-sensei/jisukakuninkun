@@ -359,20 +359,136 @@ function moveSelectedLesson() {
   setSaveStatus("授業を移動しました");
 }
 
-function copyPreviousWeekLessons() {
-  const targets = WEEKLY_PLAN.previewPreviousWeekLessons(WEEKLY_STATE.state);
-  if (!targets.length) {
-    alert("前週にコピーできる授業がないか、今週に空きコマがありません。既存の入力は変更していません。");
+// ---- 前の週からコピー ----
+// コピー元の週（入力のある週）と範囲を選ぶモーダル。初期値は安全側で、
+// お知らせはオフ、空いているところだけに入れる（上書きしない）。
+let copyWeekSelection = null;
+
+function copyWeekRangeLabel(state, weekStart) {
+  const dates = WEEKLY_PLAN.getWeekDates(weekStart, state.settings.weekdays);
+  if (!dates.length) return weekStart;
+  const first = formatJapaneseDate(dates[0]);
+  const last = formatJapaneseDate(dates[dates.length - 1]);
+  const label = WEEKLY_RENDER.formatWeekLabel(weekStart);
+  return label + "（" + (first === last ? first : first + "〜" + last) + "）";
+}
+
+function defaultCopyWeekOptions() {
+  return { lessons: true, life: true, items: true, leaving: true, notice: false, overwrite: false };
+}
+
+function renderCopyWeekModal() {
+  const body = document.getElementById("copyWeekBody");
+  const applyButton = document.getElementById("copyWeekApply");
+  if (!body || !copyWeekSelection) return;
+  const state = WEEKLY_STATE.state;
+  const weeks = WEEKLY_PLAN.listCopyableWeeks(state);
+  if (!weeks.length) {
+    body.innerHTML = '<p class="copy-week-empty">コピー元にできる週がまだありません。' +
+      '授業や持ち物などを入力した週があると、ここから選んでコピーできます。</p>';
+    if (applyButton) applyButton.disabled = true;
     return;
   }
-  if (!confirm("前週の授業を、今週の空いている" + targets.length + "コマへコピーします。\nすでに入力があるコマは上書きしません。実行しますか？")) {
-    setSaveStatus("前週コピーをキャンセルしました");
+  if (!weeks.some(function(week) { return week.weekStart === copyWeekSelection.sourceWeekStart; })) {
+    copyWeekSelection.sourceWeekStart = weeks[0].weekStart;
+  }
+  const options = copyWeekSelection.options;
+  const preview = WEEKLY_PLAN.previewWeekCopy(state, copyWeekSelection.sourceWeekStart, options);
+  const categoryLabels = { lessons: "授業", life: "生活行", items: "持ち物", leaving: "下校", notice: "お知らせ" };
+  const sourceWeek = weeks.find(function(week) {
+    return week.weekStart === copyWeekSelection.sourceWeekStart;
+  });
+  const weekOptions = weeks.map(function(week) {
+    const parts = WEEKLY_PLAN.WEEK_COPY_CATEGORIES
+      .filter(function(category) { return week.counts[category.id]; })
+      .map(function(category) {
+        return categoryLabels[category.id] + week.counts[category.id] + "件";
+      }).join("・");
+    return '<option value="' + escapeHTML(week.weekStart) + '"' +
+      (week.weekStart === copyWeekSelection.sourceWeekStart ? " selected" : "") + '>' +
+      escapeHTML(copyWeekRangeLabel(state, week.weekStart)) + "　" + escapeHTML(parts) + "</option>";
+  }).join("");
+  const categoryChecks = WEEKLY_PLAN.WEEK_COPY_CATEGORIES.map(function(category) {
+    const available = sourceWeek ? sourceWeek.counts[category.id] : 0;
+    const willCopy = preview.byCategory[category.id];
+    return '<label class="copy-week-check">' +
+      '<input type="checkbox" data-copy-week-category="' + category.id + '"' +
+      (options[category.id] ? " checked" : "") + ">" +
+      "<span>" + escapeHTML(category.label) + "</span>" +
+      '<small>コピー元に' + available + "件" +
+      (options[category.id] ? "／入るのは" + willCopy + "件" : "") + "</small></label>";
+  }).join("");
+  body.innerHTML =
+    '<label class="field copy-week-source"><span>コピー元の週</span>' +
+    '<select id="copyWeekSource">' + weekOptions + "</select></label>" +
+    '<p class="copy-week-target">コピー先：今表示している週（' +
+    escapeHTML(copyWeekRangeLabel(state, state.meta.weekStart)) + "）の、同じ曜日のところへ入ります。</p>" +
+    '<div class="copy-week-categories">' + categoryChecks + "</div>" +
+    '<label class="copy-week-check copy-week-overwrite">' +
+    '<input type="checkbox" id="copyWeekOverwrite"' + (options.overwrite ? " checked" : "") + ">" +
+    "<span>すでに入力があるところも上書きする</span>" +
+    "<small>初期値はオフです。欠課・振替のコマは上書きしません</small></label>" +
+    '<p class="copy-week-summary">' +
+    (preview.total
+      ? "コピーされるのは" + preview.total + "件です" +
+        (preview.overwrites
+          ? "（うち" + preview.overwrites + "件はすでに入力があるところを上書きします）"
+          : "（上書きはありません）") +
+        "。実行前に控え（自動バックアップ）を残すので、保存・設定タブから戻せます。"
+      : "この条件でコピーできるものがありません。範囲や上書きの選択を変えてみてください。") +
+    "</p>";
+  if (applyButton) applyButton.disabled = !preview.total;
+}
+
+function openCopyWeekModal() {
+  const modal = document.getElementById("copyWeekModal");
+  if (!modal) return;
+  const weeks = WEEKLY_PLAN.listCopyableWeeks(WEEKLY_STATE.state);
+  copyWeekSelection = {
+    sourceWeekStart: weeks.length ? weeks[0].weekStart : "",
+    options: defaultCopyWeekOptions()
+  };
+  renderCopyWeekModal();
+  modal.classList.remove("hidden");
+}
+
+function closeCopyWeekModal() {
+  copyWeekSelection = null;
+  const modal = document.getElementById("copyWeekModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function applyCopyWeekSelection() {
+  if (!copyWeekSelection) return;
+  const state = WEEKLY_STATE.state;
+  const preview = WEEKLY_PLAN.previewWeekCopy(
+    state, copyWeekSelection.sourceWeekStart, copyWeekSelection.options);
+  if (!preview.total) {
+    alert("コピーできるものがありません。既存の入力は変更していません。");
     return;
   }
-  const copied = WEEKLY_PLAN.copyPreviousWeekLessons(WEEKLY_STATE.state);
+  const range = copyWeekRangeLabel(state, copyWeekSelection.sourceWeekStart);
+  if (!confirm(range + "から" + preview.total + "件をコピーします。" +
+      (preview.overwrites
+        ? "\nうち" + preview.overwrites + "件は、すでに入力があるところを上書きします。"
+        : "\nすでに入力があるところは上書きしません。") +
+      "\n実行前に控え（自動バックアップ）を残します。実行しますか？")) {
+    setSaveStatus("週のコピーをキャンセルしました");
+    return;
+  }
+  if (!WEEKLY_STATE.ensureAutoBackup("週のコピーの前")) return;
+  const result = WEEKLY_PLAN.copyWeek(
+    state, copyWeekSelection.sourceWeekStart, copyWeekSelection.options);
+  closeCopyWeekModal();
   WEEKLY_STATE.queueSave();
   renderAllWithSelection();
-  setSaveStatus(copied.length + "コマに前週の授業をコピーしました");
+  const parts = WEEKLY_PLAN.WEEK_COPY_CATEGORIES
+    .filter(function(category) { return result.byCategory[category.id]; })
+    .map(function(category) {
+      const shortLabels = { lessons: "授業", life: "生活行", items: "持ち物", leaving: "下校", notice: "お知らせ" };
+      return shortLabels[category.id] + result.byCategory[category.id] + "件";
+    }).join("・");
+  setSaveStatus("前の週から" + result.total + "件コピーしました（" + parts + "）");
 }
 
 function applyTimetableFromBulk() {
@@ -1369,7 +1485,7 @@ function bindEditorEvents() {
     }
 
     if (event.target.closest("#copyPreviousWeekLessons")) {
-      copyPreviousWeekLessons();
+      openCopyWeekModal();
       return;
     }
 
@@ -1504,7 +1620,7 @@ function bindEditorEvents() {
     }
 
     if (event.target.closest("#emptyWeekCopyPrevious")) {
-      copyPreviousWeekLessons();
+      openCopyWeekModal();
       return;
     }
 
@@ -1523,6 +1639,17 @@ function bindEditorEvents() {
       WEEKLY_RENDER.renderSettingsModal(WEEKLY_STATE.state, settingsGroupTab.dataset.settingsGroupTab);
       const dialog = document.getElementById("settingsContent");
       if (dialog) dialog.scrollTop = 0;
+      return;
+    }
+
+    if (event.target.closest("#copyWeekApply")) {
+      applyCopyWeekSelection();
+      return;
+    }
+
+    if (event.target.closest("#copyWeekCancel, #copyWeekClose") || event.target.id === "copyWeekModal") {
+      closeCopyWeekModal();
+      setSaveStatus("週のコピーをキャンセルしました");
       return;
     }
 
@@ -1667,6 +1794,27 @@ function bindEditorEvents() {
     if (target.id === "annualUnitsFile") {
       const file = target.files && target.files[0];
       handleAnnualUnitsFile(file);
+      return;
+    }
+    if (target.id === "copyWeekSource") {
+      if (copyWeekSelection) {
+        copyWeekSelection.sourceWeekStart = target.value;
+        renderCopyWeekModal();
+      }
+      return;
+    }
+    if (target.dataset && target.dataset.copyWeekCategory) {
+      if (copyWeekSelection) {
+        copyWeekSelection.options[target.dataset.copyWeekCategory] = !!target.checked;
+        renderCopyWeekModal();
+      }
+      return;
+    }
+    if (target.id === "copyWeekOverwrite") {
+      if (copyWeekSelection) {
+        copyWeekSelection.options.overwrite = !!target.checked;
+        renderCopyWeekModal();
+      }
       return;
     }
     if (target.id === "bulkUnitSubject") {
@@ -1865,6 +2013,8 @@ window.WEEKLY_EDITOR = {
   restoreAutoBackupFromSettings,
   importNationalHolidays,
   makeNextWeek,
+  openCopyWeekModal,
+  applyCopyWeekSelection,
   setViewMode,
   getViewMode,
   setArmedSubjectStamp,

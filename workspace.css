@@ -1028,6 +1028,68 @@ body.share-view .action-group-primary #printButton {
   color: #9aa3b2;
 }
 
+/* 前の週からコピー */
+.copy-week-dialog {
+  max-width: 640px;
+}
+.copy-week-body {
+  display: grid;
+  gap: 12px;
+}
+.copy-week-source {
+  display: grid;
+  gap: 6px;
+}
+.copy-week-source select {
+  font-size: 1rem;
+  padding: 10px 12px;
+}
+.copy-week-target {
+  margin: 0;
+  color: #46536a;
+  line-height: 1.6;
+}
+.copy-week-categories {
+  display: grid;
+  gap: 8px;
+}
+.copy-week-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #f7faf7;
+  border: 1px solid #dde8dd;
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.copy-week-check input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+.copy-week-check span {
+  font-weight: 700;
+}
+.copy-week-check small {
+  margin-left: auto;
+  color: #6b7280;
+  text-align: right;
+}
+.copy-week-overwrite {
+  background: #fff8ec;
+  border-color: #f0dcb4;
+}
+.copy-week-summary {
+  margin: 0;
+  line-height: 1.7;
+}
+.copy-week-empty {
+  margin: 0;
+  line-height: 1.7;
+}
+
 /* 共有前確認 */
 .share-info {
   background: #f6f9ff;
