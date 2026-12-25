@@ -36,8 +36,8 @@ function formatWeekDateRange(state) {
 // 印刷レイアウトの高さ見積もり（mm）。styles.css の印刷用行高と対応させる。
 // 1枚に収めるための自動縮小率（--print-scale）を決めるために使う。
 const PRINT_LAYOUT_MM = {
-  portrait: { heading: 18, dateHead: 9, event: 9, text: 7, lesson: 18, items: 15, time: 8, notice: 43, padding: 10, pageHeight: 297 },
-  landscape: { heading: 18, dateHead: 8, event: 7, text: 5.5, lesson: 12.5, items: 11, time: 6.5, notice: 34, padding: 12, pageHeight: 210 }
+  portrait: { heading: 18, dateHead: 9, event: 9, text: 7, lesson: 20, items: 15, time: 8, notice: 43, padding: 10, pageHeight: 297 },
+  landscape: { heading: 18, dateHead: 8, event: 7, text: 5.5, lesson: 13, items: 11, time: 6.5, notice: 34, padding: 12, pageHeight: 210 }
 };
 
 function estimatePrintHeightMm(state) {
@@ -68,9 +68,19 @@ function estimatePrintHeightMm(state) {
       const cell = WEEKLY_PLAN.getCell(state, dateKey, row.id);
       let lines = 1;
       if (row.type === "lesson") {
-        // 教科の帯1行＋単元名の折り返し
+        // 教科の帯1行＋単元名の折り返し＋進み具合と学習内容（小さい文字）
         lines = 1 + (cell.absent ? 0 : wrappedLines(cell.unit || ""));
-        extra = Math.max(extra, Math.max(0, lines - 3) * lineMm);
+        let smallLines = 0;
+        if (!cell.absent && state.settings.showUnitProgressInPrint !== false &&
+            String(cell.unit || "").trim()) {
+          smallLines += 1;
+        }
+        if (!cell.absent && state.settings.showLessonContentInPrint !== false &&
+            String(cell.content || "").trim()) {
+          smallLines += wrappedLines(cell.content || "");
+        }
+        extra = Math.max(extra,
+          Math.max(0, lines - 3) * lineMm + smallLines * lineMm * 0.82);
       } else if (row.type === "text") {
         const annualText = row.id === "event"
           ? WEEKLY_PLAN.getAnnualEntriesForDate(state, dateKey)
@@ -137,6 +147,12 @@ function seasonalDecoration(state, side) {
     '<svg viewBox="0 0 64 70" focusable="false">' + motif + '</svg></div>';
 }
 
+// その場の短い説明を開く「？」ボタン。説明文は editor.js の HELP_TOPICS にある。
+function helpButton(topic, label) {
+  return '<button type="button" class="help-button" data-help-topic="' + escapeHTML(topic) +
+    '" aria-label="' + escapeHTML(label || "説明") + '" aria-haspopup="true">？</button>';
+}
+
 function subjectBandLabel(subjectId) {
   if (!subjectId) return "";
   const subject = WEEKLY_PLAN.getSubject(subjectId);
@@ -173,7 +189,7 @@ function unitInputPlaceholder(state, subjectId) {
   return "単元名";
 }
 
-function renderLessonCell(state, dateKey, row) {
+function renderLessonCell(state, dateKey, row, progressMap) {
   const cell = WEEKLY_PLAN.getCell(state, dateKey, row.id);
   const holiday = WEEKLY_PLAN.getAnnualHolidayForDate(state, dateKey);
   const subject = WEEKLY_PLAN.getSubject(cell.subject);
@@ -202,8 +218,8 @@ function renderLessonCell(state, dateKey, row) {
           absenceOptions +
         '</select>' +
         (cell.note ? '<div class="absence-reason">' + escapeHTML(cell.note) + '</div>' : '') +
-        '<div class="print-lesson"><div class="print-subject"><span class="subject-name absence-name">' + escapeHTML(statusLabel) + '</span></div><div class="print-unit"></div></div>'
-      : '<div class="print-lesson"><div class="print-subject"></div><div class="print-unit"></div></div>';
+        '<div class="print-lesson"><div class="print-subject"><span class="subject-name absence-name">' + escapeHTML(statusLabel) + '</span></div><div class="print-unit"></div><div class="print-progress" hidden></div><div class="print-content" hidden></div></div>'
+      : '<div class="print-lesson"><div class="print-subject"></div><div class="print-unit"></div><div class="print-progress" hidden></div><div class="print-content" hidden></div></div>';
     return '<td class="plan-cell lesson-cell ' + (holiday ? "holiday-day " : "") + (cell.absent ? "absence-cell " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
       '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '" style="--subject-color:' +
       escapeHTML(subject ? subject.color : "#b8c0c5") + '">' +
@@ -212,7 +228,11 @@ function renderLessonCell(state, dateKey, row) {
   }
 
   const transferLabel = cell.status === "transfer" ? WEEKLY_PLAN.lessonStatusLabel(cell) : "";
-  return '<td class="plan-cell lesson-cell ' + (cell.subject ? "has-subject " : "") + (cell.status === "transfer" ? "transfer-cell " : "") + (cell.subject || cell.unit ? "has-content" : "is-empty") +
+  const progress = progressMap ? progressMap[dateKey + "|" + row.id] : null;
+  const progressLabel = progress ? progress.label : "";
+  const contentText = String(cell.content || "").trim();
+  const metaText = [progressLabel, contentText].filter(Boolean).join("・");
+  return '<td class="plan-cell lesson-cell ' + (cell.subject ? "has-subject " : "") + (cell.status === "transfer" ? "transfer-cell " : "") + (cell.subject || cell.unit || contentText ? "has-content" : "is-empty") +
     '" data-date="' + escapeHTML(dateKey) + '" data-row-id="' + row.id + '" style="--subject-color:' +
     escapeHTML(subject ? subject.color : "#b8c0c5") + '">' +
       (transferLabel ? '<div class="transfer-badge">' + escapeHTML(transferLabel) + '</div>' : '') +
@@ -223,11 +243,17 @@ function renderLessonCell(state, dateKey, row) {
         '<input class="inline-edit inline-unit" data-cell-field="unit" type="text" value="' + escapeHTML(cell.unit || "") +
           '" placeholder="' + escapeHTML(unitInputPlaceholder(state, cell.subject)) + '" aria-label="単元名" list="' +
           escapeHTML(unitSuggestionListId(cell.subject)) + '">' +
+        '<div class="inline-lesson-meta"' + (metaText ? ' title="' + escapeHTML(metaText) + '"' : ' hidden') + '>' +
+          (progressLabel ? '<span class="unit-progress">' + escapeHTML(progressLabel) + '</span>' : '') +
+          (contentText ? '<span class="inline-content">' + escapeHTML(contentText) + '</span>' : '') +
+        '</div>' +
       '</div>' +
       '<div class="print-lesson">' +
         '<div class="print-subject">' + subjectBandLabel(cell.subject) + '</div>' +
         (transferLabel ? '<div class="print-transfer">' + escapeHTML(transferLabel) + '</div>' : '<div class="print-transfer" hidden></div>') +
         '<div class="print-unit">' + escapeHTML(cell.unit || "") + '</div>' +
+        '<div class="print-progress"' + (progressLabel ? '' : ' hidden') + '>' + escapeHTML(progressLabel) + '</div>' +
+        '<div class="print-content"' + (contentText ? '' : ' hidden') + '>' + escapeHTML(contentText) + '</div>' +
       '</div>' +
     '</td>';
 }
@@ -307,9 +333,34 @@ function updatePrintLessonView(cellEl, cell) {
     transferEl.hidden = !label;
   }
   if (unitEl) unitEl.textContent = cell.absent ? "" : (cell.unit || "");
+  const state = typeof WEEKLY_STATE !== "undefined" ? WEEKLY_STATE.state : null;
+  const progress = state && !cell.absent
+    ? WEEKLY_PLAN.unitProgressForCell(state, cellEl.dataset.date, cellEl.dataset.rowId)
+    : null;
+  const progressLabel = progress ? progress.label : "";
+  const contentText = cell.absent ? "" : String(cell.content || "").trim();
+  const progressEl = cellEl.querySelector(".print-progress");
+  if (progressEl) {
+    progressEl.textContent = progressLabel;
+    progressEl.hidden = !progressLabel;
+  }
+  const contentEl = cellEl.querySelector(".print-content");
+  if (contentEl) {
+    contentEl.textContent = contentText;
+    contentEl.hidden = !contentText;
+  }
+  const metaEl = cellEl.querySelector(".inline-lesson-meta");
+  if (metaEl) {
+    const metaText = [progressLabel, contentText].filter(Boolean).join("・");
+    metaEl.hidden = !metaText;
+    if (metaText) metaEl.title = metaText;
+    metaEl.innerHTML =
+      (progressLabel ? '<span class="unit-progress">' + escapeHTML(progressLabel) + '</span>' : '') +
+      (contentText ? '<span class="inline-content">' + escapeHTML(contentText) + '</span>' : '');
+  }
   cellEl.classList.toggle("has-subject", !!cell.subject && !cell.absent);
-  cellEl.classList.toggle("has-content", !!(cell.subject || cell.unit || cell.note) && !cell.absent);
-  cellEl.classList.toggle("is-empty", !(cell.subject || cell.unit || cell.note) || !!cell.absent);
+  cellEl.classList.toggle("has-content", !!(cell.subject || cell.unit || cell.content || cell.note) && !cell.absent);
+  cellEl.classList.toggle("is-empty", !(cell.subject || cell.unit || cell.content || cell.note) || !!cell.absent);
 }
 
 function updatePrintTextView(cellEl, text) {
@@ -344,6 +395,7 @@ function updatePrintTimeView(cellEl, time) {
 function renderWeekTable(state) {
   const dates = WEEKLY_PLAN.getWeekDatesFromState(state);
   const rows = WEEKLY_PLAN.getVisibleRows(state);
+  const progressMap = WEEKLY_PLAN.unitProgressMapForWeek(state);
   const label = state.settings.labels;
   const dayHeaders = dates.map(function(date) {
     const key = WEEKLY_PLAN.toISODate(date);
@@ -382,7 +434,7 @@ function renderWeekTable(state) {
           (extraText ? '<div class="holiday-manual-text">' + escapeHTML(extraText).replaceAll("\n", "<br>") + '</div>' : '') +
           '</div></td>';
       }
-      if (row.type === "lesson") return renderLessonCell(state, key, row);
+      if (row.type === "lesson") return renderLessonCell(state, key, row, progressMap);
       if (row.type === "time") return renderTimeCell(state, key, row);
       return renderTextCell(state, key, row, { holidayMerged: lastLessonIndex >= 0 });
     }).join("");
@@ -580,10 +632,13 @@ function renderAnnualUnitsList(state) {
           (entry.target === null ? '' : '／年間標準時数 ' + entry.target + '時間');
       const items = entry.units.map(function(unit) {
         const relation = WEEKLY_PLAN.annualUnitMonthRelation(state, unit.month);
+        const contentCount = Array.isArray(unit.contents)
+          ? unit.contents.filter(function(text) { return String(text || "").trim(); }).length : 0;
         return '<li class="annual-unit-item' + (relation === "current" ? " current" : "") + '">' +
           '<span class="annual-unit-month">' + unit.month + '月</span>' +
           '<span class="annual-unit-name">' + escapeHTML(unit.name) +
-            (unit.hours !== undefined ? '<small>（' + unit.hours + '時間）</small>' : '') + '</span>' +
+            (unit.hours !== undefined ? '<small>（' + unit.hours + '時間）</small>' : '') +
+            (contentCount ? '<small>学習内容' + contentCount + '件</small>' : '') + '</span>' +
           '<span class="annual-unit-relation">' + relationLabel[relation] + '</span>' +
           '<button type="button" class="ghost-button annual-unit-delete" data-annual-unit-delete="' +
             escapeHTML(entry.subject) + '" data-annual-unit-name="' + escapeHTML(unit.name) +
@@ -591,6 +646,49 @@ function renderAnnualUnitsList(state) {
             escapeHTML(entry.subject + "「" + unit.name + "」を削除") + '">削除</button>' +
         '</li>';
       }).join("");
+      const confirmed = state.unitProgress && state.unitProgress[entry.subject]
+        ? state.unitProgress[entry.subject] : null;
+      const entered = WEEKLY_PLAN.enteredUnitSummary(state, entry.subject);
+      const nextInfo = WEEKLY_PLAN.nextAnnualUnitInfo(state, entry.subject);
+      const progressOptions = entry.units.map(function(unit) {
+        return '<option value="' + escapeHTML(unit.name) + '"' +
+          (confirmed && confirmed.unitName === unit.name ? ' selected' : '') + '>' +
+          escapeHTML(unit.name) + '（' + unit.month + '月の目安）</option>';
+      }).join("");
+      const progressForm =
+        '<div class="unit-progress-form" data-unit-progress-subject="' + escapeHTML(entry.subject) + '">' +
+          '<div class="unit-progress-head"><strong>ここまで進んだ（進捗の確定）</strong>' +
+          helpButton("unitProgress", "進捗の確定の説明") + '</div>' +
+          '<p class="unit-progress-status">' +
+            (confirmed
+              ? '確定済み：入力を始める前に「' + escapeHTML(confirmed.unitName) + '」の' +
+                confirmed.doneCount + '時間目まで進んでいた分。'
+              : 'まだ確定していません。学期の途中から使い始めた場合は、入力を始める前に進んでいた分をここで確定できます。') +
+            '<br>実入力：' + (entered.total
+              ? '今年度' + entered.total + 'コマ（最後は「' + escapeHTML(entered.latestUnit) +
+                '」' + entered.latestCount + 'コマ）'
+              : 'まだありません') +
+            (nextInfo
+              ? '<br>次の候補：「' + escapeHTML(nextInfo.unitName) + '」' +
+                WEEKLY_PLAN.unitProgressLabel(nextInfo.periodIndex, nextInfo.total) +
+                (nextInfo.content ? '・' + escapeHTML(nextInfo.content) : '')
+              : '<br>次の候補：年間単元の最後まで進んでいます') +
+          '</p>' +
+          '<div class="unit-progress-controls">' +
+            '<label class="field"><span>単元</span><select data-unit-progress-unit>' +
+              progressOptions + '</select></label>' +
+            '<label class="field unit-progress-count"><span>何時間目まで</span>' +
+              '<input type="number" min="0" max="500" step="1" inputmode="numeric" ' +
+              'data-unit-progress-count value="' + (confirmed ? confirmed.doneCount : 0) + '"></label>' +
+            '<button type="button" class="secondary-button" data-unit-progress-save="' +
+              escapeHTML(entry.subject) + '">確定する</button>' +
+            (confirmed
+              ? '<button type="button" class="ghost-button" data-unit-progress-clear="' +
+                escapeHTML(entry.subject) + '">確定を消す</button>'
+              : '') +
+          '</div>' +
+          '<p class="dashboard-settings-note">確定値は「入力済みコマの分を含めない」数にしてください。候補と進み具合は、確定分に実入力を足して決めます。</p>' +
+        '</div>';
       return '<div class="annual-units-subject">' +
         '<div class="annual-units-subject-head"><span class="annual-units-subject-name"><i style="background:' +
           escapeHTML(subject ? subject.color : "#999999") + '"></i>' + escapeHTML(entry.subject) +
@@ -598,6 +696,7 @@ function renderAnnualUnitsList(state) {
           '<button type="button" class="ghost-button" data-annual-units-delete-subject="' +
           escapeHTML(entry.subject) + '">' + escapeHTML(entry.subject) + 'をすべて削除</button></div>' +
         '<p class="annual-units-hours">' + escapeHTML(hoursText) + '</p>' +
+        progressForm +
         '<ul class="annual-unit-list">' + items + '</ul>' +
       '</div>';
     }).join("");
@@ -650,6 +749,8 @@ function renderPreview(state) {
   preview.innerHTML = emptyWeekGuide +
     '<div class="print-sheet print-theme-' + (state.settings.printTheme || "pink") +
       ' holiday-display-' + (state.settings.holidayDisplay === "stripe" ? "stripe" : "band") +
+      (state.settings.showLessonContentInPrint === false ? ' hide-lesson-content' : '') +
+      (state.settings.showUnitProgressInPrint === false ? ' hide-unit-progress' : '') +
       '">' +
       '<div class="plan-heading">' + seasonalDecoration(state, "left") +
         '<div class="plan-heading-main">' +
@@ -696,6 +797,41 @@ function renderSummary(state) {
         '"></span><span>' + escapeHTML(subject.label) + '</span><strong>' + (counts[subject.id] || 0) + "</strong></div>";
     }).join("") +
     "</div>";
+}
+
+// 右パネルの単元・学習内容プルダウン。選択肢の生成は data.js に寄せ、
+// ここでは表示用の option と、選べない場合の案内文だけを作る。
+function sideDetailSelects(state, current, selected) {
+  const detail = WEEKLY_PLAN.lessonDetailSelectOptions(state, current, selected);
+  const absent = !!(current && (current.absent || current.status === "absent"));
+  const unitPlaceholder = !detail.subject
+    ? "教科を選ぶと単元を選べます"
+    : detail.unitOptions.length ? "単元を選ぶ" : "選べる単元がありません";
+  const contentPlaceholder = !detail.subject
+    ? "教科と単元を選ぶと学習内容を選べます"
+    : !detail.unitName ? "単元を選ぶと学習内容を選べます"
+    : detail.hasContents ? "学習内容を選ぶ" : "学習内容リストがありません";
+  const unitOptionsHTML = '<option value="">' + escapeHTML(unitPlaceholder) + '</option>' +
+    detail.unitOptions.map(function(option) {
+      return '<option value="' + escapeHTML(option.value) + '"' +
+        (option.selected ? " selected" : "") + '>' + escapeHTML(option.label) + '</option>';
+    }).join("");
+  const contentOptionsHTML = '<option value="">' + escapeHTML(contentPlaceholder) + '</option>' +
+    detail.contentOptions.map(function(option) {
+      return '<option value="' + escapeHTML(option.value) + '"' +
+        (option.selected ? " selected" : "") +
+        (option.disabled ? " disabled" : "") + '>' + escapeHTML(option.label) + '</option>';
+    }).join("");
+  return {
+    detail: detail,
+    unitOptionsHTML: unitOptionsHTML,
+    contentOptionsHTML: contentOptionsHTML,
+    unitDisabled: absent || !detail.subject || !detail.unitOptions.length,
+    contentDisabled: absent || !detail.hasContents,
+    contentNote: detail.subject && detail.unitName && !detail.hasContents
+      ? "この単元に学習内容リストがありません。下の欄へ直接入力できます。"
+      : ""
+  };
 }
 
 function renderSidebar(state, selected) {
@@ -802,17 +938,32 @@ function renderSidebar(state, selected) {
           (current.originalSubject === subject.id ? " selected" : "") + '>' +
           escapeHTML(subject.label) + '</option>';
       }).join("");
+    const sideProgress = WEEKLY_PLAN.unitProgressForCell(state, selected.dateKey, selected.rowId);
+    const sideSelects = sideDetailSelects(state, current, selected);
     detail =
-      '<div class="selected-cell-label">' + escapeHTML(dayLabel) + '</div>' +
-      '<label class="field right-detail-field"><span>単元名</span><input id="sideUnit" type="text" value="' +
-      escapeHTML(current.unit || "") + '" placeholder="' + escapeHTML(unitInputPlaceholder(state, current.subject)) +
-      '" list="' + escapeHTML(unitSuggestionListId(current.subject)) + '"' + (currentAbsent ? " disabled" : "") + '></label>' +
+      '<div class="selected-cell-label">' + escapeHTML(dayLabel) +
+      (sideProgress ? '<span class="side-unit-progress">' + escapeHTML(sideProgress.label) + '</span>' : '') +
+      '</div>' +
+      '<div class="field right-detail-field side-lesson-field"><span>単元名</span>' +
+      '<select id="sideUnitSelect" aria-label="単元をプルダウンで選ぶ"' +
+      (sideSelects.unitDisabled ? " disabled" : "") + '>' + sideSelects.unitOptionsHTML + '</select>' +
+      '<input id="sideUnit" type="text" aria-label="単元名を直接入力" value="' +
+      escapeHTML(current.unit || "") + '" placeholder="直接入力もできます"' +
+      ' list="' + escapeHTML(unitSuggestionListId(current.subject)) + '"' +
+      (currentAbsent ? " disabled" : "") + '></div>' +
+      '<div class="field right-detail-field side-lesson-field"><span>学習内容（子ども・保護者にも見えます）</span>' +
+      '<select id="sideContentSelect" aria-label="学習内容をプルダウンで選ぶ"' +
+      (sideSelects.contentDisabled ? " disabled" : "") + '>' + sideSelects.contentOptionsHTML + '</select>' +
+      '<p class="side-select-note" id="sideContentSelectNote"' +
+      (sideSelects.contentNote ? '' : ' hidden') + '>' +
+      escapeHTML(sideSelects.contentNote) + '</p>' +
+      '<textarea id="sideContent" rows="1" aria-label="学習内容を直接入力" placeholder="直接入力・書き換えもできます"' +
+      (currentAbsent ? " disabled" : "") + '>' + escapeHTML(current.content || "") + '</textarea></div>' +
       '<label class="field right-detail-field"><span>' +
       (currentAbsent ? '欠課の理由メモ（印刷には出ません）' : 'メモ（印刷には出ません）') +
-      '</span><textarea id="sideNote" rows="2" placeholder="' +
+      '</span><textarea id="sideNote" rows="1" placeholder="' +
       (currentAbsent ? '例：行事のため' : 'この授業についてのメモ') + '">' +
       escapeHTML(current.note || "") + '</textarea></label>' +
-      '<div class="subject-quick-grid">' + buttons + '</div>' +
       '<label class="field right-detail-field"><span>コマの状態</span><select id="sideStatus">' +
         '<option value="normal"' + (currentStatus === "normal" ? " selected" : "") + '>通常</option>' +
         '<option value="absent"' + (currentStatus === "absent" ? " selected" : "") + '>欠課</option>' +
@@ -827,6 +978,7 @@ function renderSidebar(state, selected) {
             : '時数は実施する教科で数えます。解除は「通常」を選んでください。') +
           '</p>'
         : '') +
+      '<div class="subject-quick-grid">' + buttons + '</div>' +
       '<div class="quick-tool-actions"><button type="button" class="secondary-button" id="copyUnitWeek">この単元名を同じ教科のコマへ反映</button>' +
       '<button type="button" class="ghost-button block-button" id="clearCell">このコマをクリア</button></div>' +
       '<details class="lesson-move-tool"' + (moveOpen ? " open" : "") + '><summary>授業を別のコマへ移動</summary>' +
@@ -885,26 +1037,26 @@ function renderSidebar(state, selected) {
     '<section class="selection-card convenience-card dashboard-detail" data-dashboard-group="input"><div class="selection-card-head"><h2>選択中のコマ</h2></div>' +
       detail + '</section>' +
 
-    '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">NEXT WEEK</span><h3>来週を作る</h3></div></div>' +
+    '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">NEXT WEEK</span><h3>来週を作る' + helpButton("nextWeek", "来週を作るの説明") + '</h3></div></div>' +
       '<p class="dashboard-empty">時間割の反映 → 単元の候補 → 行事の確認の順に進めます。入力済みのコマは上書きしません。</p>' +
       '<button type="button" class="secondary-button dashboard-action" id="makeNextWeek">来週を作る</button></section>' +
-    '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">QUICK PLAN</span><h3>教科ごとの単元名を一括変更</h3></div></div>' +
+    '<section class="dashboard-section bulk-unit-card" data-dashboard-group="bulk"><div class="dashboard-section-head"><div><span class="eyebrow">QUICK PLAN</span><h3>教科ごとの単元名を一括変更' + helpButton("bulkUnit", "一括変更の説明") + '</h3></div></div>' +
       
       '<label class="field"><span>教科</span><select id="bulkUnitSubject"><option value="">教科を選択</option>' +
         WEEKLY_PLAN.SUBJECTS.map(function(subject) { return '<option value="' + escapeHTML(subject.id) + '">' + escapeHTML(subject.label) + '</option>'; }).join("") +
       '</select></label>' +
       '<label class="field"><span>単元名</span><input id="bulkUnitName" type="text" list="unitSuggestions" placeholder="例：分数のわり算"></label>' +
       '<button type="button" class="secondary-button dashboard-action" id="bulkUnitPlace">この教科の単元名を週案全体に反映</button>' +
-      '<p class="dashboard-settings-note">入力済みの単元名も変更されます。実行前に対象コマ数を確認します。</p>' +
+      '<p class="dashboard-settings-note">入力済みの単元名も変更されます。</p>' +
       '<button type="button" class="secondary-button dashboard-action" id="bulkTimetableApply">時間割から空きコマへ反映</button>' +
-      '<p class="dashboard-settings-note">空いているコマだけに入れます。実行前に対象コマ数を確認します。</p>' +
+      '' +
       '<button type="button" class="ghost-button dashboard-action" id="copyPreviousWeekLessons">前の週からコピー</button>' +
-      '<p class="dashboard-settings-note">前週だけでなく、入力のある過去の週から、授業・持ち物・下校などを選んでコピーできます。空いているところだけに入れるのが初期値です。</p></section>' +
+      '<p class="dashboard-settings-note">入力のある週から、授業・持ち物・下校などを選んでコピーできます。</p></section>' +
 
     '<section class="dashboard-section" data-dashboard-group="hours"><div class="dashboard-section-head"><div><span class="eyebrow">SUBJECT HOURS</span><h3>教科別の時数</h3></div><span class="dashboard-count-total">' +
       total + '時間</span></div><div class="dashboard-subject-grid">' + (subjects || '<span class="count-empty">教科を入力すると、ここに集計されます</span>') + '</div></section>' +
 
-    '<section class="dashboard-section range-count-card" data-dashboard-group="hours"><div class="dashboard-section-head"><div><span class="eyebrow">HOUR TRACKER</span><h3>月・年度の時数</h3></div></div>' +
+    '<section class="dashboard-section range-count-card" data-dashboard-group="hours"><div class="dashboard-section-head"><div><span class="eyebrow">HOUR TRACKER</span><h3>月・年度の時数' + helpButton("hours", "時数の見方の説明") + '</h3></div></div>' +
       (function() {
         const selectedWeek = WEEKLY_PLAN.fromISODate(state.meta.weekStart);
         const monthStart = WEEKLY_PLAN.toISODate(new Date(selectedWeek.getFullYear(), selectedWeek.getMonth(), 1));
@@ -922,8 +1074,8 @@ function renderSidebar(state, selected) {
     '<div><div class="dashboard-section-head"><div><span class="eyebrow">TIMETABLE</span><h3>時間割</h3></div></div><p class="dashboard-timetable-status">' +
       (timetableTotal ? timetableTotal + "コマ登録済み" : "まだ登録されていません") + '</p><button type="button" class="secondary-button dashboard-action" id="sideTimetable">時間割を確認・登録</button></div></section>' +
 
-    '<section class="dashboard-section" data-dashboard-group="schedule"><div class="dashboard-section-head"><div><span class="eyebrow">DAY TYPE</span><h3>日課種別</h3></div></div>' +
-      '<p class="dashboard-settings-note">短縮日課・午前授業などの日は、行事予定の行に表示されます。無くなるコマは自動で消さないので、欠課マークで対応してください。</p>' +
+    '<section class="dashboard-section" data-dashboard-group="schedule"><div class="dashboard-section-head"><div><span class="eyebrow">DAY TYPE</span><h3>日課種別' + helpButton("dayType", "日課種別の説明") + '</h3></div></div>' +
+      '' +
       '<div class="day-type-list">' +
       dates.map(function(date) {
         const key = WEEKLY_PLAN.toISODate(date);
@@ -936,16 +1088,16 @@ function renderSidebar(state, selected) {
       '</div><datalist id="dayTypeSuggestions"><option value="短縮日課"></option><option value="午前授業"></option>' +
       '<option value="午後授業"></option><option value="参観日"></option><option value="振替休業"></option></datalist></section>' +
 
-    '<section class="settings-section dashboard-ai-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">AI INPUT</span><h3>AIに仮入力してもらう</h3></div></div>' +
-      '<p class="dashboard-settings-note">普段使っているAIに「AIへの頼み方」を渡すと、週案の仮入力JSONを作ってもらえます。返ってきたJSONを貼り付けるか、ファイルで読み込むと、この週のマスへ反映されます。設定・時間割・年間予定は変更しません。</p>' +
+    '<section class="settings-section dashboard-ai-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">AI INPUT</span><h3>AIに仮入力してもらう' + helpButton("aiInput", "AI仮入力の説明") + '</h3></div></div>' +
+      '<p class="dashboard-settings-note">AIに作ってもらった仮入力JSONを貼り付けると、この週のマスへ反映されます。</p>' +
       '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="aiPromptCopy">AIへの頼み方をコピー</button><button type="button" class="ghost-button" id="aiExampleDownload">記入例JSONをダウンロード</button></div>' +
       '<label class="field dashboard-ai-field"><span>AIが作った仮入力JSON</span><textarea id="aiInputText" rows="7" placeholder="AIの回答をそのまま貼り付けてください（コードブロック付きでも読み込めます）"></textarea></label>' +
       '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="aiInputApply">貼り付けた内容を読み込む</button><button type="button" class="ghost-button" id="aiInputFileButton">JSONファイルを選ぶ</button><input id="aiInputFile" type="file" accept=".json,application/json" hidden></div>' +
       '<details class="dashboard-ai-example"><summary>記入例を見る</summary><pre>' +
       escapeHTML(JSON.stringify(WEEKLY_PLAN.buildAIInputExample(state), null, 2)) +
       '</pre></details></section>' +
-    '<section class="settings-section dashboard-ai-card dashboard-annual-units-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">ANNUAL UNITS</span><h3>年間単元計画を取り込む</h3></div></div>' +
-      '<p class="dashboard-settings-note">教科書会社の年間指導計画のデータは、このアプリには入っていません。自分の教科書の年間指導計画のページやPDFを普段使っているAIに渡し、「年間単元用の頼み方」で単元名・目安の月・時数だけをJSONにしてもらって取り込みます。取り込んだ単元はこの端末の中だけに保存され、共有URLには含まれません（JSONの書き出し・読み込みには含まれます）。単元名の候補の先頭に出るのと、進み具合の目安に使います。週案へ自動で入ることはありません。</p>' +
+    '<section class="settings-section dashboard-ai-card dashboard-annual-units-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">ANNUAL UNITS</span><h3>年間単元計画を取り込む' + helpButton("annualUnits", "年間単元計画の説明") + '</h3></div></div>' +
+      '<p class="dashboard-settings-note">教科書の年間指導計画をAIに読ませて作ったJSONを取り込むと、単元名と学習内容の候補に使えます。</p>' +
       '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="annualUnitsPromptCopy">年間単元用の頼み方をコピー</button><button type="button" class="ghost-button" id="annualUnitsExampleDownload">記入例JSONをダウンロード</button></div>' +
       '<label class="field dashboard-ai-field"><span>AIが作った年間単元JSON</span><textarea id="annualUnitsText" rows="7" placeholder="AIの回答をそのまま貼り付けてください（コードブロック付きでも読み込めます。複数教科をまとめた配列でも大丈夫です）"></textarea></label>' +
       '<div class="dashboard-data-actions dashboard-ai-actions"><button type="button" class="secondary-button" id="annualUnitsApply">貼り付けた内容を取り込む</button><button type="button" class="ghost-button" id="annualUnitsFileButton">JSONファイルを選ぶ</button><input id="annualUnitsFile" type="file" accept=".json,application/json" hidden></div>' +
@@ -954,8 +1106,8 @@ function renderSidebar(state, selected) {
       '</pre></details>' +
       '<div class="annual-units-list-wrap"><h4 class="annual-units-list-title">取り込んだ年間単元</h4>' +
       renderAnnualUnitsList(state) + '</div></section>' +
-    '<section class="settings-section dashboard-data-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">DATA</span><h3>データを保管する</h3></div></div>' +
-      '<p class="dashboard-settings-note">週案はこの端末の中（ブラウザ）に自動保存されます。端末を変えたり、ブラウザのデータを消したりすると自動では引き継がれないので、別の端末でも使う場合や念のための控えとして、JSONを書き出してGoogle Driveなどに保存しておくと安心です。</p>' +
+    '<section class="settings-section dashboard-data-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">DATA</span><h3>データを保管する' + helpButton("dataBackup", "データ保管の説明") + '</h3></div></div>' +
+      '<p class="dashboard-settings-note">週案はこの端末の中に自動保存されます。念のためJSONの書き出しもおすすめです。</p>' +
       (function() {
         const backup = WEEKLY_PLAN.backupReminderStatus(state);
         const lastLabel = backup.lastExportedAt
@@ -981,12 +1133,12 @@ function renderSidebar(state, selected) {
             }).join("") + '</ul>'
           : '<p class="dashboard-settings-note">控えはまだありません。</p>';
         return '<div class="auto-backup-block"><h4 class="auto-backup-title">自動バックアップ（控え）</h4>' +
-          '<p class="dashboard-settings-note">JSON読み込み・年度更新・週を空にする・行の削除・週のコピーの直前に、この端末へ控えを残します。直近5件まで残り、ここから戻せます。控えを保存できないときは、操作を中止してお知らせします。</p>' +
+          '<p class="dashboard-settings-note">大きな操作の直前に控えを残します（直近5件）。</p>' +
           items + '</div>';
       })() +
       '<label class="field dashboard-drive-field"><span>Google Driveの保管フォルダ</span><input id="driveFolderUrl" type="url" value="' + escapeHTML(getDriveFolderUrl()) + '" placeholder="DriveフォルダのURLを貼り付け"></label>' +
       '<div class="dashboard-data-actions"><button type="button" class="secondary-button" id="openDriveFolder">Google Driveを開く</button><button type="button" class="ghost-button" id="dashboardExport">JSONを書き出す</button><button type="button" class="ghost-button" id="dashboardImport">JSONを読み込む</button></div>' +
-      '<p class="dashboard-settings-note dashboard-drive-note">このアプリからDriveへ直接保存するのではなく、JSONをDriveに保管する方式です。</p></section>' +
+      '' + '</section>' +
     '<section class="settings-section summary-tool-card dashboard-settings-card" data-dashboard-group="settings"><div class="section-heading"><div><span class="eyebrow">SETTINGS</span><h3>週案の基本設定</h3></div>' +
       '<button type="button" class="ghost-button" id="openSettings">設定を開く</button></div><p class="dashboard-settings-note">曜日・授業時数・行の表示・印刷レイアウトを調整できます。</p>' +
       '<div class="dashboard-data-actions dashboard-settings-actions">' +
@@ -1135,7 +1287,21 @@ function renderSettingsModal(state, group) {
         return '<label><input type="radio" name="holidayDisplay" value="' + item[0] + '"' +
           (state.settings.holidayDisplay === item[0] ? " checked" : "") + '><span>' + item[1] + '</span></label>';
       }).join("") + '</div></div>' +
-      '<p class="settings-explain">背景色は印刷・共有表示の紙面全体に付きます。白黒印刷やインクを節約したい場合は「なし」を選んでください。</p></section>';
+      '<div class="print-setting-row"><span class="print-setting-label">学習内容</span>' +
+      '<div class="segmented">' +
+      [["show", "印刷する"], ["hide", "印刷しない"]].map(function(item) {
+        const checked = (item[0] === "show") === (state.settings.showLessonContentInPrint !== false);
+        return '<label><input type="radio" name="showLessonContentInPrint" value="' + item[0] + '"' +
+          (checked ? " checked" : "") + '><span>' + item[1] + '</span></label>';
+      }).join("") + '</div></div>' +
+      '<div class="print-setting-row"><span class="print-setting-label">単元の進み具合</span>' +
+      '<div class="segmented">' +
+      [["show", "印刷する"], ["hide", "印刷しない"]].map(function(item) {
+        const checked = (item[0] === "show") === (state.settings.showUnitProgressInPrint !== false);
+        return '<label><input type="radio" name="showUnitProgressInPrint" value="' + item[0] + '"' +
+          (checked ? " checked" : "") + '><span>' + item[1] + '</span></label>';
+      }).join("") + '</div></div>' +
+      '<p class="settings-explain">学習内容と進み具合（「3/8」など）は、単元名の下に小さく印刷されます。入力画面では常に出ます。背景色は紙面全体に付きます。白黒印刷やインクを節約したい場合は「なし」を選んでください。</p></section>';
 }
 
 
@@ -1205,6 +1371,7 @@ window.WEEKLY_RENDER = {
   renderPreview,
   renderAnnualModal,
   renderSidebar,
+  sideDetailSelects,
   renderSummary,
   calculateSubjectCounts,
   calculateSubjectCountsForRange,

@@ -41,6 +41,12 @@
         <button id="openSettingsHeader" class="header-button" type="button">週案の設定</button>
         <button id="newWeekButton" class="header-button subtle-destructive" type="button">週を空にする</button>
       </div>
+      <div class="action-group action-group-history">
+        <span class="action-group-label">もどす・すすむ</span>
+        <button id="undoButton" class="header-button" type="button" disabled aria-label="もどす（取り消し）">↩ もどす</button>
+        <button id="redoButton" class="header-button" type="button" disabled aria-label="すすむ（やり直し）">すすむ ↪</button>
+        <button type="button" class="help-button" data-help-topic="undo" aria-label="もどす・すすむの説明" aria-haspopup="true">？</button>
+      </div>
       <div class="action-group action-group-data">
         <span class="action-group-label">共有</span>
         <button id="shareButton" class="header-button" type="button">共有</button>
@@ -141,6 +147,14 @@
         <button id="copyWeekApply" class="header-button primary" type="button">この内容でコピーする</button>
       </div>
     </div>
+  </div>
+
+  <div id="helpPopover" class="help-popover hidden" role="dialog" aria-labelledby="helpPopoverTitle">
+    <div class="help-popover-head">
+      <strong id="helpPopoverTitle"></strong>
+      <button type="button" class="ghost-button help-popover-close" id="helpPopoverClose" aria-label="説明を閉じる">閉じる</button>
+    </div>
+    <p id="helpPopoverBody"></p>
   </div>
 
   <script src="js/data.js"></script>

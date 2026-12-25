@@ -390,7 +390,7 @@ button { cursor: pointer; }
 .row-lunch1 .plan-cell,
 .row-lunch2 .plan-cell { min-height: 46px; }
 
-.row-lesson .plan-cell { height: 84px; }
+.row-lesson .plan-cell { height: 94px; }
 
 .row-items .plan-cell { height: 82px; }
 
@@ -1107,7 +1107,7 @@ button { cursor: pointer; }
     border-color: #333;
   }
 
-  .row-lesson .plan-cell { height: 23mm; }
+  .row-lesson .plan-cell { height: 25mm; }
   .row-items .plan-cell { height: 18mm; }
   .row-event .plan-cell { min-height: 16mm; }
   .row-morning .plan-cell,
@@ -1175,7 +1175,7 @@ button { cursor: pointer; }
   }
 
   html[data-orientation="landscape"] .row-lesson .plan-cell {
-    height: 20mm;
+    height: 21mm;
   }
 
   html[data-orientation="landscape"] .plan-heading h1 {
@@ -1952,7 +1952,7 @@ button { cursor: pointer; }
   }
 
   .row-lesson .plan-cell {
-    height: 18mm;
+    height: 20mm;
   }
 
   .row-event .plan-cell {
@@ -2709,7 +2709,7 @@ body.share-view .absence-label {
   }
 
   .print-sheet .row-lesson .plan-cell {
-    height: calc(18mm * var(--print-scale, 1));
+    height: calc(20mm * var(--print-scale, 1));
   }
 
   .print-sheet .row-items .plan-cell {
@@ -2811,7 +2811,7 @@ body.share-view .absence-label {
   }
 
   html[data-orientation="landscape"] .print-sheet .row-lesson .plan-cell {
-    height: calc(12.5mm * var(--print-scale, 1));
+    height: calc(13mm * var(--print-scale, 1));
   }
 
   html[data-orientation="landscape"] .print-sheet .row-items .plan-cell {
@@ -3832,3 +3832,235 @@ body.share-view .transfer-badge {
 .hours-forecast.is-short strong { color: #b3261e; }
 .hours-forecast.is-over strong { color: #1e6b3a; }
 .hours-forecast-method { display: block; margin-top: 2px; color: var(--muted, #5b6672); font-size: 11px; }
+
+/* 学習内容と単元の進み具合 ------------------------------------------ */
+/* 入力画面では単元名の下に1行で小さく添える（長ければ省略し、全文は
+   title と右側の詳細欄で読める）。印刷では折り返して全部出す。 */
+.inline-lesson {
+  grid-template-rows: auto auto auto;
+}
+
+.inline-lesson-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-height: 14px;
+  padding: 1px 5px 3px;
+  background: #ffffff;
+  color: #5b6672;
+  font-size: 10px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.inline-lesson-meta[hidden] {
+  display: none;
+}
+
+.inline-lesson-meta .unit-progress {
+  flex: 0 0 auto;
+  font-weight: 800;
+  color: color-mix(in srgb, var(--subject-color, #66727e), #000000 38%);
+}
+
+.inline-lesson-meta .inline-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.print-progress {
+  flex: 0 0 auto;
+  padding: 1px 5px 0;
+  background: #ffffff;
+  color: #5b6672;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.print-content {
+  flex: 0 0 auto;
+  padding: 1px 5px 4px;
+  background: #ffffff;
+  color: #3c454e;
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.print-progress[hidden],
+.print-content[hidden] {
+  display: none;
+}
+
+/* 印刷設定で切ったときは、印刷プレビューと共有表示でも出さない */
+.print-sheet.hide-lesson-content .print-content,
+.print-sheet.hide-unit-progress .print-progress {
+  display: none !important;
+}
+
+.side-unit-progress {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eef3f6;
+  color: #3c454e;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@media print {
+  .inline-lesson-meta {
+    display: none !important;
+  }
+
+  .print-progress {
+    padding: calc(.4mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1)) 0;
+    font-size: calc(7.5pt * var(--print-scale, 1));
+    line-height: 1.25;
+  }
+
+  .print-content {
+    padding: calc(.4mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8pt * var(--print-scale, 1));
+    line-height: 1.3;
+  }
+
+  html[data-orientation="landscape"] .print-progress {
+    font-size: calc(7pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-content {
+    font-size: calc(7.5pt * var(--print-scale, 1));
+  }
+}
+
+/* その場の短い説明（？ボタンとポップアップ） ------------------------ */
+.help-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0;
+  border: 1px solid #c3cdd4;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5b6672;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.help-button:hover,
+.help-button:focus-visible {
+  border-color: var(--accent, #2f7f9f);
+  color: var(--accent, #2f7f9f);
+}
+
+.help-popover {
+  position: fixed;
+  z-index: 120;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px;
+  border: 1px solid #d5dde2;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(31, 45, 56, .18);
+  color: #26313a;
+}
+
+.help-popover.hidden {
+  display: none;
+}
+
+.help-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.help-popover-head strong {
+  font-size: 14px;
+}
+
+.help-popover-close {
+  padding: 3px 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.help-popover p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+@media print {
+  .help-button,
+  .help-popover {
+    display: none !important;
+  }
+}
+
+/* 進捗の確定（学期途中からの開始） ---------------------------------- */
+.unit-progress-form {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #dfe6ea;
+  border-radius: 12px;
+  background: #fbfcfd;
+}
+
+.unit-progress-head {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+}
+
+.unit-progress-status {
+  margin: 6px 0 8px;
+  color: #3c454e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.unit-progress-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.unit-progress-controls .field {
+  flex: 1 1 180px;
+  margin: 0;
+}
+
+.unit-progress-controls .unit-progress-count {
+  flex: 0 1 120px;
+}
+
+.unit-progress-controls button {
+  white-space: nowrap;
+}
+
+/* もどす・すすむ ------------------------------------------------------ */
+.action-group-history .header-button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+body.share-view .action-group-history {
+  display: none;
+}

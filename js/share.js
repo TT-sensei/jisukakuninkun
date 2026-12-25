@@ -1,14 +1,23 @@
 function buildSharePayload() {
   const state = WEEKLY_STATE.state;
   const weekKeys = {};
+  // 学習内容は単元名と同じ扱いで共有する。進み具合は、年間単元を含まない
+  // 共有表示でも出るよう、表示中の週の分を数えてコマへ入れておく。
+  const progressMap = WEEKLY_PLAN.unitProgressMapForWeek(state);
   WEEKLY_PLAN.getWeekDates(state.meta.weekStart, [0,1,2,3,4,5,6]).forEach(function(date) {
     const key = WEEKLY_PLAN.toISODate(date);
     // 授業メモ・欠課理由は先生用なので、共有URLには入れない。
     weekKeys[key] = JSON.parse(JSON.stringify(state.cells[key] || {}));
-    Object.values(weekKeys[key]).forEach(function(cell) {
+    Object.keys(weekKeys[key]).forEach(function(rowId) {
+      const cell = weekKeys[key][rowId];
       if (!cell) return;
       delete cell.note;
       delete cell.absentReason;
+      const progress = progressMap[key + "|" + rowId];
+      if (progress && !cell.absent) {
+        cell.unitPeriod = progress.index;
+        cell.unitTotal = progress.total;
+      }
     });
   });
 
@@ -86,7 +95,7 @@ function openShareConfirm() {
       ["学校名", meta.schoolName],
       ["担任名", meta.teacherName],
       ["学級", meta.gradeClass],
-      ["週案の内容", "表示中の週の授業・行事・持ち物・下校・お知らせと年間予定"]
+      ["週案の内容", "表示中の週の授業（単元名・学習内容・進み具合）・行事・持ち物・下校・お知らせと年間予定"]
     ].map(function(item) {
       const value = String(item[1] || "").trim();
       return '<li><strong>' + item[0] + '</strong><span>' +

@@ -8,6 +8,83 @@ let armedSubjectStamp = "";
 // 入力画面と印刷プレビューの切り替え。保存データには含めない表示だけの状態。
 let viewMode = "input";
 
+
+// その場の短い説明。長文ページは作らず、主要な操作の横の「？」から出す。
+const HELP_TOPICS = {
+  nextWeek: {
+    title: "来週を作る",
+    body: "時間割の反映 → 年間単元の候補 → 行事の確認の順に進みます。単元の候補では、進み具合に合わせて単元名と学習内容が入ります。入力済みのコマは上書きしません。"
+  },
+  bulkUnit: {
+    title: "教科ごとの単元名を一括変更",
+    body: "今週のその教科のコマ全部の単元名を変えます。年間単元にある単元なら、時間目の順に学習内容も入れ替わります。実行前に対象コマ数を確認します。"
+  },
+  hours: {
+    title: "時数の見方",
+    body: "実施は表示中の週より前と期首累計、予定は表示中の週以降です。学期別・残り・ペース（残りの授業週で割った週あたりの必要コマ数）と年度末の見通しを教科ごとに出します。欠課は数えません。"
+  },
+  dayType: {
+    title: "日課種別",
+    body: "短縮日課・午前授業などの日は、行事予定の行に表示されます。無くなるコマは自動で消えないので、欠課マークで対応してください。"
+  },
+  aiInput: {
+    title: "AIに仮入力してもらう",
+    body: "普段使っているAIに「AIへの頼み方」を渡すと、週案の仮入力JSONを作ってもらえます。返ってきたJSONを貼り付けるかファイルで読み込むと、変更内容を確認してからこの週のマスへ反映されます。設定・時間割・年間予定は変更しません。"
+  },
+  annualUnits: {
+    title: "年間単元計画を取り込む",
+    body: "教科書会社の年間指導計画のデータは、このアプリには入っていません。自分の教科書の計画のページやPDFをAIに渡し、「年間単元用の頼み方」で単元名・目安の月・時数・学習内容をJSONにしてもらって取り込みます。取り込んだ単元はこの端末の中だけに保存され、共有URLには含まれません（JSONの書き出し・読み込みには含まれます）。単元名の候補と、学習内容の自動入れ、進み具合の目安に使います。"
+  },
+  unitProgress: {
+    title: "ここまで進んだ（進捗の確定）",
+    body: "学期の途中から使い始めたときに、週案への入力を始める前に進んでいた分を確定します。確定値には入力済みコマの分を含めないでください。単元候補と進み具合は、確定分に実入力のコマ数を足して決めます。"
+  },
+  dataBackup: {
+    title: "データを保管する",
+    body: "週案はこの端末の中（ブラウザ）に自動保存されます。端末を変えたりブラウザのデータを消したりすると自動では引き継がれないので、JSONを書き出してGoogle Driveなどに保存しておくと安心です。このアプリからDriveへ直接保存するのではなく、JSONをDriveに保管する方式です。大きな操作の直前には控え（自動バックアップ）を直近5件まで残し、ここから戻せます。"
+  },
+  undo: {
+    title: "もどす・すすむ",
+    body: "入力操作を取り消し・やり直しできます。「週を空にする」やコピーのような大きな操作も1手で戻せます。キーボードでは Ctrl+Z（もどす）と Ctrl+Shift+Z または Ctrl+Y（すすむ）です。文字入力中は、その欄の標準の取り消しが優先されます。"
+  }
+};
+
+let openHelpTopic = "";
+
+function hideHelpPopover() {
+  openHelpTopic = "";
+  const popover = document.getElementById("helpPopover");
+  if (popover) popover.classList.add("hidden");
+}
+
+function showHelpPopover(topic, button) {
+  const popover = document.getElementById("helpPopover");
+  const help = HELP_TOPICS[topic];
+  if (!popover || !help) return;
+  if (openHelpTopic === topic) {
+    hideHelpPopover();
+    return;
+  }
+  openHelpTopic = topic;
+  const titleEl = document.getElementById("helpPopoverTitle");
+  const bodyEl = document.getElementById("helpPopoverBody");
+  if (titleEl) titleEl.textContent = help.title;
+  if (bodyEl) bodyEl.textContent = help.body;
+  popover.classList.remove("hidden");
+  if (button && typeof button.getBoundingClientRect === "function" &&
+      typeof window !== "undefined" && window.innerWidth) {
+    const rect = button.getBoundingClientRect();
+    const width = Math.min(320, window.innerWidth - 16);
+    popover.style.width = width + "px";
+    popover.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+    const height = popover.offsetHeight || 140;
+    const below = rect.bottom + 8;
+    popover.style.top = (below + height <= window.innerHeight
+      ? below
+      : Math.max(8, rect.top - height - 8)) + "px";
+  }
+}
+
 function getViewMode() {
   return viewMode;
 }
@@ -67,6 +144,7 @@ function setViewMode(mode) {
 }
 
 // スタンプで教科を入れる。単元名・メモは消さず、欠課だったコマは通常に戻る。
+// 新しい教科の年間単元に同じ単元名があれば、学習内容だけ連動させる。
 function stampSubjectToCell(dateKey, rowId) {
   if (!armedSubjectStamp) return false;
   const row = WEEKLY_PLAN.getRowDef(rowId);
@@ -74,7 +152,9 @@ function stampSubjectToCell(dateKey, rowId) {
   if (WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, dateKey)) return false;
   const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
   const statusBefore = cell.status;
+  const subjectBefore = cell.subject;
   WEEKLY_PLAN.applyLessonSubjectChoice(cell, armedSubjectStamp);
+  refreshUnitAfterSubjectChange(dateKey, rowId, subjectBefore);
   selectedCell = { dateKey: dateKey, rowId: rowId };
   WEEKLY_STATE.queueSave();
   if (cell.status !== statusBefore) {
@@ -153,6 +233,62 @@ function updateMetaField(id, field) {
   WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
 }
 
+
+// 単元名が変わったら、年間単元に合わせて学習内容と進み具合を入れる。
+// 年間単元に無い単元へ変えた場合は、前の単元の学習内容を残さない。
+// 学習内容はコマ側で書き換え可能で、書き換えても年間単元側には戻らない。
+function handleUnitEdited(dateKey, rowId, previousUnit) {
+  const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
+  WEEKLY_PLAN.applyLessonUnitChoice(
+    WEEKLY_STATE.state, dateKey, rowId, cell.unit, previousUnit);
+  const sideContent = document.getElementById("sideContent");
+  if (sideContent) sideContent.value = cell.content || "";
+  syncSideDetailSelects();
+}
+
+// 教科が変わったら右パネルの候補は新しい教科のものに切り替わる。
+// 単元名自体は消さないが、新しい教科の年間単元に同じ単元名があれば
+// 学習内容と進み具合をその教科の計画に合わせ、無ければ進み具合だけ外す。
+function refreshUnitAfterSubjectChange(dateKey, rowId, previousSubject) {
+  const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
+  if (cell.absent || !cell.subject || cell.subject === previousSubject) return;
+  if (!String(cell.unit || "").trim()) return;
+  if (WEEKLY_PLAN.annualUnitByName(WEEKLY_STATE.state, cell.subject, cell.unit)) {
+    WEEKLY_PLAN.applyAnnualUnitToCell(
+      WEEKLY_STATE.state, dateKey, rowId, { replaceContent: true });
+  } else {
+    cell.unitPeriod = 0;
+    cell.unitTotal = 0;
+  }
+}
+
+// 右パネルの単元・学習内容プルダウンだけを描き直す。
+// 文字入力中の欄には触らないので、日本語入力やカーソル位置を邪魔しない。
+function syncSideDetailSelects() {
+  if (!selectedCell || selectedCell.dateKey === "__week__") return;
+  const row = WEEKLY_PLAN.getRowDef(selectedCell.rowId);
+  if (!row || row.type !== "lesson") return;
+  const unitSelect = document.getElementById("sideUnitSelect");
+  const contentSelect = document.getElementById("sideContentSelect");
+  if (!unitSelect && !contentSelect) return;
+  const cell = WEEKLY_PLAN.getCell(
+    WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId);
+  const sideSelects = WEEKLY_RENDER.sideDetailSelects(WEEKLY_STATE.state, cell, selectedCell);
+  if (unitSelect) {
+    unitSelect.innerHTML = sideSelects.unitOptionsHTML;
+    unitSelect.disabled = sideSelects.unitDisabled;
+  }
+  if (contentSelect) {
+    contentSelect.innerHTML = sideSelects.contentOptionsHTML;
+    contentSelect.disabled = sideSelects.contentDisabled;
+  }
+  const note = document.getElementById("sideContentSelectNote");
+  if (note) {
+    note.textContent = sideSelects.contentNote;
+    note.hidden = !sideSelects.contentNote;
+  }
+}
+
 function updateInlineCellField(element) {
   const cellEl = element.closest(".plan-cell");
   if (!cellEl) return;
@@ -163,11 +299,15 @@ function updateInlineCellField(element) {
   const field = element.dataset.cellField;
   if (!field) return;
 
+  const previousUnit = cell.unit;
+  const previousSubject = cell.subject;
   if (field === "subject") {
     WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
+    refreshUnitAfterSubjectChange(dateKey, rowId, previousSubject);
   } else {
     cell[field] = element.value;
   }
+  if (field === "unit") handleUnitEdited(dateKey, rowId, previousUnit);
   WEEKLY_STATE.queueSave();
 
   const row = WEEKLY_PLAN.getRowDef(rowId);
@@ -189,7 +329,9 @@ function updateInlineSubject(element) {
   const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, dateKey, rowId);
 
   const statusBefore = cell.status;
+  const subjectBefore = cell.subject;
   WEEKLY_PLAN.applyLessonSubjectChoice(cell, element.value);
+  refreshUnitAfterSubjectChange(dateKey, rowId, subjectBefore);
   if (cell.status !== statusBefore) {
     WEEKLY_STATE.queueSave();
     // 状態が変わるとセルの形が変わるため、表と詳細を描き直して選択を保つ。
@@ -224,11 +366,15 @@ function updateSelectedLessonField(field, value) {
   const cell = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId);
   const statusBefore = cell.status;
 
+  const previousUnit = cell.unit;
+  const previousSubject = cell.subject;
   if (field === "subject") {
     WEEKLY_PLAN.applyLessonSubjectChoice(cell, value);
+    refreshUnitAfterSubjectChange(selectedCell.dateKey, selectedCell.rowId, previousSubject);
   } else {
     cell[field] = value;
   }
+  if (field === "unit") handleUnitEdited(selectedCell.dateKey, selectedCell.rowId, previousUnit);
   WEEKLY_STATE.queueSave();
 
   const cellEl = document.querySelector('.plan-cell[data-date="' + CSS.escape(selectedCell.dateKey) +
@@ -308,38 +454,26 @@ function copyUnitToSameSubject() {
     return;
   }
 
-  let copied = 0;
+  const targets = [];
   WEEKLY_PLAN.getWeekDatesFromState(WEEKLY_STATE.state).forEach(function(date) {
     const key = WEEKLY_PLAN.toISODate(date);
-
     for (let period = 1; period <= WEEKLY_STATE.state.settings.periodCount; period += 1) {
       const rowId = "p" + period;
       if (key === selectedCell.dateKey && rowId === selectedCell.rowId) continue;
       if (WEEKLY_STATE.state.settings.visible[rowId] === false) continue;
-
       if (WEEKLY_PLAN.getAnnualHolidayForDate(WEEKLY_STATE.state, key)) continue;
       const target = WEEKLY_PLAN.getCell(WEEKLY_STATE.state, key, rowId);
       if (target.absent || target.subject !== source.subject) continue;
-
-      target.unit = source.unit;
-      copied += 1;
-
-      const el = document.querySelector(
-        '.plan-cell[data-date="' + CSS.escape(key) + '"][data-row-id="' +
-        CSS.escape(rowId) + '"]'
-      );
-      if (el) {
-        const input = el.querySelector(".inline-unit");
-        if (input) input.value = source.unit;
-        WEEKLY_RENDER.updatePrintLessonView(el, target);
-      }
+      targets.push({ dateKey: key, rowId: rowId });
     }
   });
 
+  const copied = WEEKLY_PLAN.assignAnnualUnitToCells(
+    WEEKLY_STATE.state, source.subject, source.unit, targets);
+
   WEEKLY_STATE.queueSave();
-  WEEKLY_RENDER.renderSummary(WEEKLY_STATE.state);
-  WEEKLY_RENDER.renderSidebar(WEEKLY_STATE.state, selectedCell);
-  setSaveStatus(copied + "コマに単元名を反映しました");
+  renderAllWithSelection();
+  setSaveStatus(copied + "コマに単元名と学習内容を反映しました");
 }
 
 function moveSelectedLesson() {
@@ -531,9 +665,13 @@ function makeNextWeek() {
     const list = Object.keys(bySubject).map(function(key) {
       return "・" + key + " ×" + bySubject[key] + "コマ";
     }).join("\n");
+    const contentCount = plan.unitCandidates.filter(function(candidate) {
+      return candidate.content;
+    }).length;
     applyUnits = confirm("2/3 年間単元の候補：" + plan.unitCandidates.length + "コマ分があります。\n" +
-      list + "\n\n単元名が空のコマにだけ入れます。入れますか？\n" +
-      "キャンセルすると単元名は入れずに次へ進みます。");
+      list + "\n\n単元名が空のコマにだけ入れます" +
+      (contentCount ? "。うち" + contentCount + "コマには学習内容も入ります" : "") +
+      "。入れますか？\nキャンセルすると単元名は入れずに次へ進みます。");
   } else {
     if (!confirm("2/3 年間単元の候補：この週に入れられる候補はありません。\n" +
         "（年間単元を取り込むと、目安の月に合う単元名を提案できます）\n\nOKで次へ進みます。")) {
@@ -599,12 +737,10 @@ function placeBulkUnit() {
 
   const subjectLabel = WEEKLY_PLAN.getSubject(subject)?.label || subject;
   const message = "今週の" + subjectLabel + " " + targets.length + "コマの単元名を、すべて「" +
-    unit + "」に変更します。\n\nすでに入力されている単元名も上書きされます。実行しますか？";
+    unit + "」に変更します。\n\nすでに入力されている単元名と学習内容も上書きされます。実行しますか？";
   if (typeof window.confirm === "function" && !window.confirm(message)) return;
 
-  targets.forEach(function(target) {
-    target.cell.unit = unit;
-  });
+  WEEKLY_PLAN.assignAnnualUnitToCells(state, subject, unit, targets);
   WEEKLY_STATE.queueSave();
   renderAllWithSelection();
   setSaveStatus(subjectLabel + "の単元名を" + targets.length + "コマ更新しました");
@@ -620,7 +756,13 @@ function updateSideLessonField(field, value) {
     selectedCell.dateKey,
     selectedCell.rowId
   );
-  cell[field] = value;
+  const previousUnit = cell.unit;
+  if (field === "unit") {
+    WEEKLY_PLAN.applyLessonUnitChoice(
+      WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId, value, previousUnit);
+  } else {
+    cell[field] = value;
+  }
   WEEKLY_STATE.queueSave();
 
   const el = document.querySelector(
@@ -628,9 +770,18 @@ function updateSideLessonField(field, value) {
     CSS.escape(selectedCell.rowId) + '"]'
   );
   if (el) {
-    const input = el.querySelector(".inline-" + (field === "unit" ? "unit" : "note"));
-    if (input) input.value = value;
+    const input = field === "unit" ? el.querySelector(".inline-unit") : null;
+    if (input) input.value = cell.unit || "";
     WEEKLY_RENDER.updatePrintLessonView(el, cell);
+  }
+  if (field === "unit" || field === "content") {
+    const sideUnit = document.getElementById("sideUnit");
+    if (sideUnit && document.activeElement !== sideUnit) sideUnit.value = cell.unit || "";
+    const sideContent = document.getElementById("sideContent");
+    if (sideContent && (field === "unit" || document.activeElement !== sideContent)) {
+      sideContent.value = cell.content || "";
+    }
+    syncSideDetailSelects();
   }
   WEEKLY_RENDER.renderSummary(WEEKLY_STATE.state);
 }
@@ -1326,12 +1477,20 @@ function importAnnualUnitsText(text) {
   const textarea = document.getElementById("annualUnitsText");
   if (textarea) textarea.value = "";
   renderAllWithSelection();
+  const contentCount = plan.subjects.reduce(function(sum, entry) {
+    return sum + entry.units.reduce(function(unitSum, unit) {
+      return unitSum + (Array.isArray(unit.contents)
+        ? unit.contents.filter(function(text) { return String(text || "").trim(); }).length : 0);
+    }, 0);
+  }, 0);
   const summary = applied.subjects.join("・") + "の単元" + applied.units + "件を" +
     (applied.mode === "append" ? "追加しました" : "取り込みました") +
-    (applied.skipped ? "（重複する" + applied.skipped + "件は追加していません）" : "");
+    (applied.skipped ? "（重複する" + applied.skipped + "件は追加していません）" : "") +
+    (contentCount ? "。学習内容は" + contentCount + "件入っています" : "");
   setSaveStatus("年間単元を取り込みました");
   alert("年間単元を取り込みました。\n" + summary +
-    "。\n単元名の候補と「取り込んだ年間単元」の一覧で確認できます。");
+    "。\n単元名の候補と「取り込んだ年間単元」の一覧で確認できます。" +
+    "\n学期の途中から使い始める場合は、一覧の「ここまで進んだ」で進捗を確定できます。");
   return { ok: true, applied: applied };
 }
 
@@ -1391,6 +1550,53 @@ function deleteAnnualUnitsSubject(subject) {
   setSaveStatus(subject + "の年間単元を削除しました");
 }
 
+
+function saveUnitProgress(subject) {
+  const form = document.querySelector(
+    '[data-unit-progress-subject="' + CSS.escape(subject) + '"]');
+  if (!form) return;
+  const unitSelect = form.querySelector("[data-unit-progress-unit]");
+  const countInput = form.querySelector("[data-unit-progress-count]");
+  const unitName = unitSelect ? String(unitSelect.value || "").trim() : "";
+  const doneCount = countInput ? Number(countInput.value) : NaN;
+  if (!unitName) {
+    alert("単元を選んでください。");
+    return;
+  }
+  if (!Number.isInteger(doneCount) || doneCount < 0 || doneCount > 500) {
+    alert("「何時間目まで」は0〜500の整数で入力してください。");
+    return;
+  }
+  const unit = WEEKLY_PLAN.annualUnitByName(WEEKLY_STATE.state, subject, unitName);
+  if (!unit) {
+    alert("その単元は年間単元の一覧にありません。画面を更新してから、もう一度お試しください。");
+    return;
+  }
+  if (!WEEKLY_STATE.state.unitProgress ||
+      typeof WEEKLY_STATE.state.unitProgress !== "object" ||
+      Array.isArray(WEEKLY_STATE.state.unitProgress)) {
+    WEEKLY_STATE.state.unitProgress = {};
+  }
+  WEEKLY_STATE.state.unitProgress[subject] = {
+    unitName: unitName,
+    month: unit.month,
+    doneCount: doneCount
+  };
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  setSaveStatus(subject + "の進捗を確定しました（「" + unitName + "」" + doneCount + "時間目まで）");
+}
+
+function clearUnitProgress(subject) {
+  if (!WEEKLY_STATE.state.unitProgress ||
+      !WEEKLY_STATE.state.unitProgress[subject]) return;
+  if (!confirm(subject + "の進捗の確定を消しますか？\\n週案に入力済みのコマは消えません。")) return;
+  delete WEEKLY_STATE.state.unitProgress[subject];
+  WEEKLY_STATE.queueSave();
+  renderAllWithSelection();
+  setSaveStatus(subject + "の進捗の確定を消しました");
+}
+
 function bindEditorEvents() {
   buildSubjectStampBar();
   setViewMode(document.body && document.body.dataset && document.body.dataset.viewMode === "print"
@@ -1408,6 +1614,28 @@ function bindEditorEvents() {
   });
 
   document.addEventListener("click", function(event) {
+    const helpButton = event.target.closest("[data-help-topic]");
+    if (helpButton) {
+      showHelpPopover(helpButton.dataset.helpTopic, helpButton);
+      return;
+    }
+    if (event.target.closest("#helpPopoverClose")) {
+      hideHelpPopover();
+      return;
+    }
+    if (!event.target.closest("#helpPopover")) hideHelpPopover();
+
+    const unitProgressSave = event.target.closest("[data-unit-progress-save]");
+    if (unitProgressSave) {
+      saveUnitProgress(unitProgressSave.dataset.unitProgressSave);
+      return;
+    }
+    const unitProgressClear = event.target.closest("[data-unit-progress-clear]");
+    if (unitProgressClear) {
+      clearUnitProgress(unitProgressClear.dataset.unitProgressClear);
+      return;
+    }
+
     const viewModeButton = event.target.closest("[data-view-mode-button]");
     if (viewModeButton) {
       setViewMode(viewModeButton.dataset.viewModeButton);
@@ -1732,6 +1960,30 @@ function bindEditorEvents() {
 
   document.addEventListener("keydown", function(event) {
     const target = event.target;
+    if (event.key === "Escape" && openHelpTopic) {
+      hideHelpPopover();
+      return;
+    }
+    // もどす・すすむ。文字入力中はその欄の標準の取り消しを優先し、
+    // モーダルが開いている間も受け付けない（裏側だけ変わるのを避ける）。
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing) {
+      const key = String(event.key || "").toLowerCase();
+      const isUndo = key === "z" && !event.shiftKey;
+      const isRedo = (key === "z" && event.shiftKey) || key === "y";
+      if (isUndo || isRedo) {
+        const tag = target && target.tagName ? target.tagName.toLowerCase() : "";
+        const inTextField = tag === "input" || tag === "textarea" || tag === "select" ||
+          (target && target.isContentEditable);
+        const modalOpen = document.querySelector(
+          ".settings-modal:not(.hidden), .share-modal:not(.hidden), .timetable-modal:not(.hidden)");
+        if (!inTextField && !modalOpen) {
+          event.preventDefault();
+          if (isUndo) WEEKLY_STATE.undoHistory();
+          else WEEKLY_STATE.redoHistory();
+          return;
+        }
+      }
+    }
     if (event.key === "Escape" && armedSubjectStamp) {
       setArmedSubjectStamp("");
       setSaveStatus("教科スタンプを解除しました");
@@ -1770,6 +2022,11 @@ function bindEditorEvents() {
 
     if (target.id === "sideNote") {
       updateSideLessonField("note", target.value);
+      return;
+    }
+
+    if (target.id === "sideContent") {
+      updateSideLessonField("content", target.value);
       return;
     }
 
@@ -1815,6 +2072,33 @@ function bindEditorEvents() {
         copyWeekSelection.options.overwrite = !!target.checked;
         renderCopyWeekModal();
       }
+      return;
+    }
+    if (target.id === "sideUnitSelect") {
+      updateSideLessonField("unit", target.value);
+      return;
+    }
+    if (target.id === "sideContentSelect") {
+      if (!selectedCell || selectedCell.dateKey === "__week__") return;
+      if (!target.value) {
+        updateSideLessonField("content", "");
+        return;
+      }
+      if (target.value === "__custom__") return;
+      const applied = WEEKLY_PLAN.applyLessonContentChoice(
+        WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId, target.value);
+      if (!applied) return;
+      WEEKLY_STATE.queueSave();
+      const cell = WEEKLY_PLAN.getCell(
+        WEEKLY_STATE.state, selectedCell.dateKey, selectedCell.rowId);
+      const sideContent = document.getElementById("sideContent");
+      if (sideContent) sideContent.value = cell.content || "";
+      const cellEl = document.querySelector(
+        '.plan-cell[data-date="' + CSS.escape(selectedCell.dateKey) +
+        '"][data-row-id="' + CSS.escape(selectedCell.rowId) + '"]');
+      if (cellEl) WEEKLY_RENDER.updatePrintLessonView(cellEl, cell);
+      syncSideDetailSelects();
+      WEEKLY_RENDER.renderSummary(WEEKLY_STATE.state);
       return;
     }
     if (target.id === "bulkUnitSubject") {
@@ -1987,6 +2271,14 @@ function bindEditorEvents() {
       WEEKLY_STATE.state.settings.printOrientation = target.value;
       WEEKLY_STATE.queueSave();
       updatePrintOrientationStyle();
+      WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
+      renderSettingsModalSafe();
+      return;
+    }
+
+    if (target.name === "showLessonContentInPrint" || target.name === "showUnitProgressInPrint") {
+      WEEKLY_STATE.state.settings[target.name] = target.value === "show";
+      WEEKLY_STATE.queueSave();
       WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
       renderSettingsModalSafe();
       return;

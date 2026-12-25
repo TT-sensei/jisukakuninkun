@@ -34,6 +34,127 @@ function loadLocalState() {
 let appState = loadLocalState();
 let persistenceSuspended = false;
 
+
+// ---- もどす・すすむ（取り消し・やり直し） ----
+// 状態全体のスナップショットを履歴に積む。入力の連続（キー入力など）は
+// 短い間隔でまとめて1手にし、「週を空にする」やコピーのような大きな操作も
+// 1手で戻せるようにする。自動バックアップ（控え）とは別の仕組みで、
+// 控えは今までどおり破壊的な操作の直前に残す。
+// 週の移動だけでは履歴に積まない（もどすで週を行き来しないため）。
+// 別タブの保存を取り込んだときは履歴を捨てる（相手の入力を消さないため）。
+const HISTORY_LIMIT = 30;
+const HISTORY_TOTAL_CHARS_LIMIT = 6000000;
+const HISTORY_BURST_MS = 1000;
+let undoStack = [];
+let redoStack = [];
+let historySnapshot = JSON.stringify(appState);
+let historyBurstTimer = null;
+
+function snapshotWithoutWeekStart(snapshot) {
+  try {
+    const parsed = JSON.parse(snapshot);
+    if (parsed && parsed.meta) delete parsed.meta.weekStart;
+    return JSON.stringify(parsed);
+  } catch (error) {
+    return snapshot;
+  }
+}
+
+function trimHistoryStack(stack) {
+  while (stack.length > HISTORY_LIMIT) stack.shift();
+  let total = stack.reduce(function(sum, entry) { return sum + entry.length; }, 0);
+  while (stack.length > 1 && total > HISTORY_TOTAL_CHARS_LIMIT) {
+    total -= stack[0].length;
+    stack.shift();
+  }
+}
+
+function notifyHistoryChanged() {
+  if (typeof window !== "undefined" && window.dispatchEvent) {
+    window.dispatchEvent(new CustomEvent("weekly-plan:history"));
+  }
+}
+
+function historyStatus() {
+  return {
+    canUndo: !persistenceSuspended && undoStack.length > 0,
+    canRedo: !persistenceSuspended && redoStack.length > 0,
+    undoCount: undoStack.length,
+    redoCount: redoStack.length
+  };
+}
+
+function resetHistory() {
+  undoStack = [];
+  redoStack = [];
+  if (historyBurstTimer !== null) {
+    clearTimeout(historyBurstTimer);
+    historyBurstTimer = null;
+  }
+  historySnapshot = JSON.stringify(appState);
+  notifyHistoryChanged();
+}
+
+// 変更が起きたことを履歴へ知らせる。queueSave から呼ばれる。
+// 変更前のスナップショット（historySnapshot）を1手として積む。
+function recordHistoryChange() {
+  if (persistenceSuspended) return;
+  const current = JSON.stringify(appState);
+  if (current === historySnapshot) return;
+  if (snapshotWithoutWeekStart(current) === snapshotWithoutWeekStart(historySnapshot)) {
+    // 週の移動だけ。履歴には積まず、基準だけ進める。
+    historySnapshot = current;
+    return;
+  }
+  if (historyBurstTimer === null) {
+    undoStack.push(historySnapshot);
+    trimHistoryStack(undoStack);
+    redoStack = [];
+    notifyHistoryChanged();
+  }
+  clearTimeout(historyBurstTimer);
+  historyBurstTimer = setTimeout(function() {
+    historyBurstTimer = null;
+    historySnapshot = JSON.stringify(appState);
+  }, HISTORY_BURST_MS);
+}
+
+function applyHistorySnapshot(snapshot) {
+  // スナップショットの週へ戻る。「来週を作る」のように週の移動を含む操作を
+  // もどしたときに、元の週へ帰れるようにするため。
+  appState = WEEKLY_PLAN.normalizeState(JSON.parse(snapshot));
+  if (historyBurstTimer !== null) {
+    clearTimeout(historyBurstTimer);
+    historyBurstTimer = null;
+  }
+  historySnapshot = JSON.stringify(appState);
+  saveLocalState();
+  window.dispatchEvent(new CustomEvent("weekly-plan:state"));
+  notifyHistoryChanged();
+}
+
+function undoHistory() {
+  if (persistenceSuspended || !undoStack.length) return false;
+  const current = JSON.stringify(appState);
+  const previous = undoStack.pop();
+  redoStack.push(current);
+  trimHistoryStack(redoStack);
+  applyHistorySnapshot(previous);
+  setSaveStatus("もどしました");
+  return true;
+}
+
+function redoHistory() {
+  if (persistenceSuspended || !redoStack.length) return false;
+  const current = JSON.stringify(appState);
+  const next = redoStack.pop();
+  undoStack.push(current);
+  trimHistoryStack(undoStack);
+  applyHistorySnapshot(next);
+  setSaveStatus("すすみました");
+  return true;
+}
+
 function saveLocalState() {
   if (persistenceSuspended) {
     setSaveStatus("共有データを表示中（端末には保存されません）");
@@ -50,10 +171,27 @@ function saveLocalState() {
 
 // Shared URLs are read-only previews. They must never overwrite the viewer's local plan.
 function replaceState(nextState, dispatch = true, persist = true) {
+  const previousSnapshot = JSON.stringify(appState);
+  const wasSuspended = persistenceSuspended;
   appState = WEEKLY_PLAN.normalizeState(nextState);
   persistenceSuspended = !persist;
-  if (persist) saveLocalState();
-  else setSaveStatus("共有データを表示中（端末には保存されません）");
+  if (persist) {
+    saveLocalState();
+    if (!wasSuspended && previousSnapshot !== JSON.stringify(appState)) {
+      undoStack.push(previousSnapshot);
+      trimHistoryStack(undoStack);
+      redoStack = [];
+    }
+    if (historyBurstTimer !== null) {
+      clearTimeout(historyBurstTimer);
+      historyBurstTimer = null;
+    }
+    historySnapshot = JSON.stringify(appState);
+    notifyHistoryChanged();
+  } else {
+    setSaveStatus("共有データを表示中（端末には保存されません）");
+    resetHistory();
+  }
   if (dispatch) window.dispatchEvent(new CustomEvent("weekly-plan:state"));
 }
 
@@ -126,6 +264,7 @@ function queueSave() {
     setSaveStatus("共有データを表示中（端末には保存されません）");
     return;
   }
+  recordHistoryChange();
   setSaveStatus("変更中…");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(function() {
@@ -153,6 +292,8 @@ if (typeof window !== "undefined" && window.addEventListener) {
       const next = WEEKLY_PLAN.normalizeState(JSON.parse(event.newValue));
       next.meta.weekStart = appState.meta.weekStart; // 見ている週はそのまま
       appState = next;
+      // 別タブの入力を「もどす」で消してしまわないよう、履歴は捨てる。
+      resetHistory();
       window.dispatchEvent(new CustomEvent("weekly-plan:state"));
     } catch (error) {
       console.warn("別のタブの保存内容を読み込めませんでした", error);
@@ -223,5 +364,8 @@ window.WEEKLY_STATE = {
   AUTO_BACKUP_KEY,
   shiftWeek,
   setWeekStart,
+  undoHistory,
+  redoHistory,
+  historyStatus,
   STORAGE_KEY
 };

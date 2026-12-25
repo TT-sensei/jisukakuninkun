@@ -75,12 +75,23 @@ function bindPreviewZoom() {
   });
 }
 
+function updateHistoryButtons() {
+  const status = WEEKLY_STATE.historyStatus
+    ? WEEKLY_STATE.historyStatus()
+    : { canUndo: false, canRedo: false };
+  const undoButton = document.getElementById("undoButton");
+  const redoButton = document.getElementById("redoButton");
+  if (undoButton) undoButton.disabled = !status.canUndo;
+  if (redoButton) redoButton.disabled = !status.canRedo;
+}
+
 function renderApp() {
   updatePrintOrientationStyle();
   WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
   WEEKLY_RENDER.renderSidebar(WEEKLY_STATE.state, WEEKLY_EDITOR.getSelectedCell());
   applyPreviewZoom(getPreviewZoom());
   updateHeader();
+  updateHistoryButtons();
 }
 
 function clearCurrentWeek() {
@@ -158,6 +169,16 @@ function bindAppEvents() {
 
   document.getElementById("newWeekButton").addEventListener("click", clearCurrentWeek);
 
+  const undoButton = document.getElementById("undoButton");
+  if (undoButton) undoButton.addEventListener("click", function() {
+    WEEKLY_STATE.undoHistory();
+  });
+  const redoButton = document.getElementById("redoButton");
+  if (redoButton) redoButton.addEventListener("click", function() {
+    WEEKLY_STATE.redoHistory();
+  });
+  window.addEventListener("weekly-plan:history", updateHistoryButtons);
+
   document.getElementById("printButton").addEventListener("click", requestPrint);
 
   const closeShare = document.getElementById("shareClose");
@@ -231,6 +252,7 @@ function startApp() {
     // A shared URL is a read-only preview. Do not bind editing, import, reset,
     // timetable, Drive, or week-navigation actions in this mode.
     document.body.classList.add("share-view");
+    updateHistoryButtons();
     const printButton = document.getElementById("printButton");
     if (printButton) {
       printButton.addEventListener("click", function() {

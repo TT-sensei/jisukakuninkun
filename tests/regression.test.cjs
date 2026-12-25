@@ -1659,7 +1659,7 @@ test("annual units prompt and example are concrete and the list shows month rela
   const prompt = plan.buildAnnualUnitsPrompt(state);
   assert.ok(prompt.includes("年間指導計画"));
   assert.ok(prompt.includes("PDF"));
-  assert.ok(prompt.includes("単元名・目安の月・時数だけを抜き出して"));
+  assert.ok(prompt.includes("単元名・目安の月・時数と、書かれていれば1時間ごとの学習内容を抜き出して"));
   assert.ok(prompt.includes("推測で足さないで"));
   assert.ok(prompt.includes("外国語"));
   assert.ok(prompt.includes('"目安の月": 11'));
@@ -2457,8 +2457,8 @@ test("subject stamp fills lesson cells repeatedly and view mode separates input 
   const css = read("workspace.css");
   assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.plan-decoration/);
   assert.match(css, /@media screen and \(max-height: 850px\)/);
-  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.row-lesson \.plan-cell \{\s*height: 58px;/);
-  assert.match(css, /preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: 62px;/, "入力が始まった週はコマを緩める");
+  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.row-lesson \.plan-cell \{\s*height: 63px;/);
+  assert.match(css, /preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: 67px;/, "入力が始まった週はコマを緩める");
   assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.inline-subject \{[^}]*border-radius: 999px;/, "教科は帯ではなくピル");
   assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.notice-footer \{[^}]*margin-top: 18px;[^}]*border-radius: 14px;/, "お知らせは表と離れた別枠");
   assert.match(css, /body\[data-view-mode="print"\]:not\(\.share-view\) \.print-lesson \{\s*display: flex !important;/);
@@ -2554,4 +2554,472 @@ test("week copy reuses any saved week by category, without notes or absence mark
   assert.match(editor, /ensureAutoBackup\("週のコピーの前"\)/, "実行前に控えを残す");
   assert.match(editor, /notice: false, overwrite: false/, "初期値は安全側");
   assert.match(render, /前の週からコピー/);
+});
+
+
+test("annual units import accepts per-period lesson contents and keeps old format readable", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+
+  const withContents = plan.validateAnnualUnits({
+    "教科": "算数",
+    "単元": [
+      { "単元名": "比例と反比例", "目安の月": 11, "時数": 4,
+        "学習内容": ["比例の関係を調べる", "比例の式を立てる", "", "比例のグラフをかく"] },
+      { "単元名": "拡大図と縮図", "目安の月": 12, "時数": 10 }
+    ]
+  });
+  assert.equal(withContents.errors.length, 0);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(withContents.plan.subjects[0].units[0].contents)),
+    ["比例の関係を調べる", "比例の式を立てる", "", "比例のグラフをかく"]);
+
+  // 旧形式（学習内容なし）もそのまま読める
+  const legacy = plan.validateAnnualUnits({
+    "教科": "算数",
+    "単元": [{ "単元名": "比例と反比例", "目安の月": 11, "時数": 16 }]
+  });
+  assert.equal(legacy.errors.length, 0);
+  assert.equal(legacy.plan.subjects[0].units[0].contents, undefined);
+
+  // 壊れた学習内容はエラー一覧に出て、何も反映しない前提になる
+  const broken = plan.validateAnnualUnits({
+    "教科": "算数",
+    "単元": [{ "単元名": "比例", "目安の月": 11, "学習内容": "文字列はだめ" }]
+  });
+  assert.ok(broken.errors.some((error) => error.includes("「学習内容」は1時間ごとの内容を並べた")));
+  const brokenItem = plan.validateAnnualUnits({
+    "教科": "算数",
+    "単元": [{ "単元名": "比例", "目安の月": 11, "学習内容": [123] }]
+  });
+  assert.ok(brokenItem.errors.some((error) => error.includes("200文字以内の文字列")));
+
+  // 保存データの正規化でも学習内容が残り、末尾の空要素は落とす
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    annualUnits: { "算数": [{ name: "比例", month: 11, hours: 4, contents: ["a", "", "c", "", ""] }] }
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(state.annualUnits["算数"][0].contents)), ["a", "", "c"]);
+
+  const prompt = plan.buildAnnualUnitsPrompt(state);
+  assert.ok(prompt.includes("「学習内容」：1時間ごとの学習内容"));
+  assert.ok(prompt.includes("推測で足さないで"));
+  assert.ok(JSON.stringify(plan.buildAnnualUnitsExample()).includes("学習内容"));
+});
+
+test("lesson contents fill automatically from annual units by period", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { periodCount: 6 },
+    annualUnits: {
+      "算数": [
+        { name: "比例と反比例", month: 12, hours: 3,
+          contents: ["比例の関係を調べる", "比例の式を立てる", "比例のグラフをかく"] },
+        { name: "拡大図と縮図", month: 12, hours: 2, contents: ["拡大図をかく", "縮図をかく"] }
+      ]
+    },
+    cells: {
+      // 前週に1コマ入力済みなので、候補は2時間目から始まる
+      "2026-12-14": { p1: { subject: "算数", unit: "比例と反比例" } },
+      "2026-12-21": { p1: { subject: "算数", unit: "" }, p2: { subject: "算数", unit: "" } },
+      "2026-12-22": { p1: { subject: "算数", unit: "" } }
+    }
+  });
+
+  const candidates = plan.collectAnnualUnitCandidatesForWeek(state);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(candidates.map((c) => [c.unit, c.periodIndex, c.content]))),
+    [
+      ["比例と反比例", 2, "比例の式を立てる"],
+      ["比例と反比例", 3, "比例のグラフをかく"],
+      ["拡大図と縮図", 1, "拡大図をかく"]
+    ]);
+
+  // 単元名を入れたコマへ学習内容と進み具合が入る。書き換えても年間単元側は変わらない
+  const cell = plan.getCell(state, "2026-12-21", "p1");
+  cell.unit = "比例と反比例";
+  const applied = plan.applyAnnualUnitToCell(state, "2026-12-21", "p1", { replaceContent: true });
+  assert.equal(applied.periodIndex, 2);
+  assert.equal(cell.content, "比例の式を立てる");
+  assert.equal(cell.unitPeriod, 2);
+  assert.equal(cell.unitTotal, 3);
+  cell.content = "先生が書き換えた内容";
+  assert.equal(state.annualUnits["算数"][0].contents[1], "比例の式を立てる");
+
+  // 一括で入れると時間目の順に学習内容が割り当たる
+  const bulkState = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    annualUnits: {
+      "算数": [{ name: "比例と反比例", month: 12, hours: 3,
+        contents: ["1時間目", "2時間目", "3時間目"] }]
+    },
+    cells: {
+      "2026-12-21": { p1: { subject: "算数", unit: "" }, p2: { subject: "算数", unit: "" } },
+      "2026-12-22": { p1: { subject: "算数", unit: "" } }
+    }
+  });
+  const assigned = plan.assignAnnualUnitToCells(bulkState, "算数", "比例と反比例", [
+    { dateKey: "2026-12-21", rowId: "p1" },
+    { dateKey: "2026-12-21", rowId: "p2" },
+    { dateKey: "2026-12-22", rowId: "p1" }
+  ]);
+  assert.equal(assigned, 3);
+  assert.equal(plan.getCell(bulkState, "2026-12-21", "p2").content, "2時間目");
+  assert.equal(plan.getCell(bulkState, "2026-12-22", "p1").unitPeriod, 3);
+
+  // 来週を作ると学習内容も入る
+  const nextState = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { periodCount: 6 },
+    timetable: { 1: { 1: "算数" }, 2: { 1: "算数" } },
+    annualUnits: {
+      "算数": [{ name: "比例と反比例", month: 12, hours: 3,
+        contents: ["比例の関係を調べる", "比例の式を立てる", "比例のグラフをかく"] }]
+    },
+    cells: {}
+  });
+  const result = plan.applyNextWeekPlan(nextState, { timetable: true, units: true });
+  assert.equal(result.unitsApplied, 2);
+  assert.equal(plan.getCell(nextState, "2026-12-28", "p1").content, "比例の関係を調べる");
+  assert.equal(plan.getCell(nextState, "2026-12-29", "p1").content, "比例の式を立てる");
+  assert.equal(plan.getCell(nextState, "2026-12-29", "p1").unitPeriod, 2);
+});
+
+test("unit progress labels count entered cells, skip absences, and fall back to stored period", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    annualUnits: {
+      "算数": [
+        { name: "比例と反比例", month: 12, hours: 3, contents: ["a", "b", "c"] },
+        { name: "場合の数", month: 1 }
+      ]
+    },
+    cells: {
+      "2026-12-14": { p1: { subject: "算数", unit: "比例と反比例" } },
+      "2026-12-21": {
+        p1: { subject: "算数", unit: "比例と反比例" },
+        p2: { subject: "算数", unit: "比例と反比例", status: "absent", absent: true },
+        p3: { subject: "算数", unit: "比例と反比例" },
+        p4: { subject: "算数", unit: "場合の数" },
+        p5: { subject: "国語", unit: "漢字", unitPeriod: 5, unitTotal: 0 }
+      }
+    }
+  });
+
+  const map = plan.unitProgressMapForWeek(state);
+  assert.equal(map["2026-12-21|p1"].label, "2/3");
+  assert.equal(map["2026-12-21|p2"], undefined, "欠課は数えない・出さない");
+  assert.equal(map["2026-12-21|p3"].label, "3/3");
+  assert.equal(map["2026-12-21|p4"].label, "1時間目", "時数が無ければ何時間目かだけ");
+  assert.equal(map["2026-12-21|p5"].label, "5時間目", "年間単元が無い共有表示では残した値を使う");
+  assert.equal(plan.unitProgressForCell(state, "2026-12-21", "p3").index, 3);
+});
+
+test("confirmed unit progress shifts candidates and is cleared on year reset", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { periodCount: 6 },
+    annualUnits: {
+      "算数": [
+        { name: "比例と反比例", month: 11, hours: 3, contents: ["a", "b", "c"] },
+        { name: "拡大図と縮図", month: 12, hours: 2, contents: ["d", "e"] }
+      ]
+    },
+    // 入力を始める前に「比例と反比例」の2時間目まで進んでいた
+    unitProgress: { "算数": { unitName: "比例と反比例", month: 11, doneCount: 2 } },
+    cells: {
+      "2026-12-21": { p1: { subject: "算数", unit: "" }, p2: { subject: "算数", unit: "" } }
+    }
+  });
+
+  const candidates = plan.collectAnnualUnitCandidatesForWeek(state);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(candidates.map((c) => [c.unit, c.periodIndex, c.content]))),
+    [["比例と反比例", 3, "c"], ["拡大図と縮図", 1, "d"]],
+    "確定分に実入力を足して続きを決める");
+
+  const info = plan.nextAnnualUnitInfo(state, "算数");
+  assert.equal(info.unitName, "比例と反比例");
+  assert.equal(info.periodIndex, 3);
+
+  const entered = plan.enteredUnitSummary(state, "算数");
+  assert.equal(entered.total, 0);
+
+  // 壊れた進捗確定は落とし、年度更新と教科削除で消える
+  const damaged = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    unitProgress: { "算数": { unitName: "", doneCount: 3 }, "国語": { unitName: "漢字", doneCount: -2 } }
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(damaged.unitProgress)),
+    { "国語": { unitName: "漢字", month: 0, doneCount: 0 } });
+
+  const nextYear = plan.buildNewSchoolYearState(state);
+  assert.deepEqual(JSON.parse(JSON.stringify(nextYear.unitProgress)), {});
+  assert.deepEqual(JSON.parse(JSON.stringify(nextYear.annualUnits)), {});
+
+  plan.removeAnnualUnitsSubject(state, "算数");
+  assert.deepEqual(JSON.parse(JSON.stringify(state.unitProgress)), {});
+});
+
+test("undo and redo cover edits and big operations, ignore week navigation, and reset on other-tab save", () => {
+  const context = makeContext();
+  const timers = [];
+  context.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+  context.clearTimeout = () => {};
+  const flushTimers = () => { timers.splice(0).forEach((fn) => fn()); };
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  const plan = context.WEEKLY_PLAN;
+  const weeklyState = context.WEEKLY_STATE;
+  const dateKey = weeklyState.state.meta.weekStart;
+
+  assert.equal(weeklyState.historyStatus().canUndo, false);
+
+  // 連続入力はまとめて1手になる
+  plan.getCell(weeklyState.state, dateKey, "p1").unit = "比";
+  weeklyState.queueSave();
+  plan.getCell(weeklyState.state, dateKey, "p1").unit = "比例";
+  weeklyState.queueSave();
+  flushTimers();
+  assert.equal(weeklyState.historyStatus().undoCount, 1);
+  assert.equal(weeklyState.undoHistory(), true);
+  assert.equal(plan.getCell(weeklyState.state, dateKey, "p1").unit, "");
+  assert.equal(weeklyState.redoHistory(), true);
+  assert.equal(plan.getCell(weeklyState.state, dateKey, "p1").unit, "比例");
+
+  // 大きな操作（週を空にする相当）も1手で戻る
+  flushTimers();
+  weeklyState.state.cells[dateKey] = {};
+  weeklyState.queueSave();
+  flushTimers();
+  assert.equal(weeklyState.undoHistory(), true);
+  assert.equal(plan.getCell(weeklyState.state, dateKey, "p1").unit, "比例");
+
+  // 週の移動だけでは履歴に積まない
+  const undoCountBeforeNav = weeklyState.historyStatus().undoCount;
+  weeklyState.shiftWeek(1);
+  flushTimers();
+  assert.equal(weeklyState.historyStatus().undoCount, undoCountBeforeNav);
+
+  // 別タブの保存を取り込んだら履歴を捨て、相手の入力を消さない
+  const otherTab = JSON.parse(JSON.stringify(weeklyState.state));
+  otherTab.meta.schoolName = "別タブの学校";
+  const storageHandlers = context.__listeners.storage || [];
+  assert.equal(storageHandlers.length, 1);
+  storageHandlers[0]({
+    key: "tt-sensei-weekly-plan-v2",
+    newValue: JSON.stringify(otherTab)
+  });
+  assert.equal(weeklyState.state.meta.schoolName, "別タブの学校");
+  assert.equal(weeklyState.historyStatus().canUndo, false);
+  assert.equal(weeklyState.undoHistory(), false);
+  assert.equal(weeklyState.state.meta.schoolName, "別タブの学校");
+});
+
+test("shared URL carries lesson contents and progress but not notes or unit progress settings", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/share.js"), context, { filename: "js/share.js" });
+  const plan = context.WEEKLY_PLAN;
+  const state = context.WEEKLY_STATE.state;
+  state.meta.weekStart = "2026-12-21";
+  state.annualUnits = {
+    "算数": [{ name: "比例と反比例", month: 12, hours: 3, contents: ["a", "b", "c"] }]
+  };
+  state.unitProgress = { "算数": { unitName: "比例と反比例", month: 12, doneCount: 1 } };
+  state.cells["2026-12-21"] = {
+    p1: { kind: "lesson", subject: "算数", unit: "比例と反比例",
+      content: "比例の式を立てる", note: "先生用メモ", absent: false, status: "normal" }
+  };
+
+  const url = context.WEEKLY_SHARE.createShareURL();
+  const encoded = new URL(url).hash.replace("#share-view=", "");
+  const payload = JSON.parse(Buffer.from(
+    encoded.replaceAll("-", "+").replaceAll("_", "/"), "base64").toString("utf8"));
+  const sharedCell = payload.cells["2026-12-21"].p1;
+  assert.equal(sharedCell.content, "比例の式を立てる", "学習内容は共有する");
+  assert.equal(sharedCell.note, undefined, "授業メモは共有しない");
+  assert.equal(sharedCell.unitPeriod, 2, "確定分1＋実入力1で2時間目");
+  assert.equal(sharedCell.unitTotal, 3);
+  assert.equal(payload.unitProgress, undefined, "進捗確定の設定は共有しない");
+  assert.equal(payload.annualUnits, undefined, "年間単元は共有しない");
+});
+
+test("help popovers, history buttons and print toggles are wired", () => {
+  const index = read("index.html");
+  const editor = read("js/editor.js");
+  const render = read("js/render.js");
+  const app = read("js/app.js");
+  const styles = read("styles.css");
+
+  assert.match(index, /id="undoButton"/);
+  assert.match(index, /id="redoButton"/);
+  assert.match(index, /id="helpPopover"/);
+  assert.match(editor, /const HELP_TOPICS/);
+  for (const topic of ["nextWeek", "bulkUnit", "hours", "dayType", "aiInput",
+      "annualUnits", "unitProgress", "dataBackup", "undo"]) {
+    assert.ok(editor.includes(topic + ": {"), topic + " の説明がある");
+  }
+  assert.match(editor, /data-help-topic/);
+  assert.match(render, /helpButton\("annualUnits"/);
+  assert.match(render, /data-unit-progress-save/);
+  assert.match(render, /id="sideContent"/);
+  assert.match(render, /name="showLessonContentInPrint"/);
+  assert.match(render, /name="showUnitProgressInPrint"/);
+  assert.match(app, /weekly-plan:history/);
+  assert.match(styles, /\.inline-lesson-meta \.unit-progress/);
+  assert.match(styles, /\.print-sheet\.hide-lesson-content \.print-content/);
+  assert.match(styles, /\.help-popover-head strong/);
+});
+
+test("print height estimate accounts for long lesson contents and display toggles", () => {
+  const context = makeContext();
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const plan = context.WEEKLY_PLAN;
+  const render = context.WEEKLY_RENDER;
+  const base = {
+    meta: { weekStart: "2026-12-21" },
+    settings: { periodCount: 6 },
+    cells: {
+      "2026-12-21": { p1: { subject: "算数", unit: "比例と反比例", content: "短い内容" } }
+    }
+  };
+  const shortState = plan.normalizeState(JSON.parse(JSON.stringify(base)));
+  const longState = plan.normalizeState(JSON.parse(JSON.stringify(base)));
+  plan.getCell(longState, "2026-12-21", "p1").content =
+    "とても長い学習内容です。".repeat(12);
+  assert.ok(render.estimatePrintHeightMm(longState) >
+    render.estimatePrintHeightMm(shortState));
+
+  const hiddenState = plan.normalizeState(JSON.parse(JSON.stringify(base)));
+  plan.getCell(hiddenState, "2026-12-21", "p1").content =
+    "とても長い学習内容です。".repeat(12);
+  hiddenState.settings.showLessonContentInPrint = false;
+  hiddenState.settings.showUnitProgressInPrint = false;
+  assert.ok(render.estimatePrintHeightMm(hiddenState) <
+    render.estimatePrintHeightMm(longState));
+});
+
+
+test("right-panel unit and content dropdowns link annual units, past units and free text", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const state = plan.normalizeState({
+    meta: { weekStart: "2026-12-21" },
+    settings: { periodCount: 6, setupGuideSeen: true },
+    annualUnits: {
+      "算数": [
+        { name: "比例と反比例", month: 12, hours: 3,
+          contents: ["比例の関係を調べる", "比例の式を立てる", "比例のグラフをかく"] },
+        { name: "拡大図と縮図", month: 1, hours: 2 }
+      ],
+      "国語": [{ name: "漢字の広場", month: 12, hours: 3 }]
+    },
+    unitProgress: { "算数": { unitName: "比例と反比例", month: 12, doneCount: 1 } },
+    cells: {
+      "2026-12-14": {
+        p1: { subject: "算数", unit: "割合" },
+        p2: { subject: "国語", unit: "物語" }
+      },
+      "2026-12-21": {
+        p1: { subject: "算数", unit: "比例と反比例", content: "比例の式を立てる", unitPeriod: 2, unitTotal: 3 },
+        p2: { subject: "算数", unit: "", content: "" },
+        p3: { subject: "国語", unit: "漢字の広場", content: "手で入れた内容" }
+      }
+    }
+  });
+
+  const cell = plan.getCell(state, "2026-12-21", "p1");
+  const options = plan.lessonDetailSelectOptions(state, cell);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(options.unitOptions.map((option) => [option.value, option.source, option.selected]))),
+    [
+      ["比例と反比例", "annual", true],
+      ["拡大図と縮図", "annual", false],
+      ["割合", "past", false]
+    ],
+    "年間単元の後ろに同じ教科の過去単元だけが出る");
+  assert.match(options.unitOptions[0].label, /12月・全3時間・確定1・入力1/);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(options.contentOptions.map((option) => [option.value, option.label, option.selected]))),
+    [
+      ["1", "1時間目：比例の関係を調べる", false],
+      ["2", "2時間目：比例の式を立てる", true],
+      ["3", "3時間目：比例のグラフをかく", false]
+    ]);
+
+  // 学習内容をプルダウンで選び直せる。書き換えた内容は入力中として残る。
+  const reselected = plan.applyLessonContentChoice(state, "2026-12-21", "p1", "3");
+  assert.equal(reselected.content, "比例のグラフをかく");
+  assert.equal(cell.content, "比例のグラフをかく");
+  assert.equal(cell.unitPeriod, 3);
+  cell.content = "先生が書き換えた内容";
+  const customContent = plan.lessonDetailSelectOptions(state, cell);
+  assert.equal(customContent.contentOptions[0].value, "__custom__");
+  assert.equal(customContent.contentOptions[0].selected, true);
+
+  // 単元を変えると学習内容が連動し、年間単元に無い単元では古い内容を残さない。
+  const target = plan.getCell(state, "2026-12-21", "p2");
+  plan.applyLessonUnitChoice(state, "2026-12-21", "p2", "比例と反比例", "");
+  assert.equal(target.content, "比例のグラフをかく", "確定1＋入力済み1の次は3時間目");
+  assert.equal(target.unitPeriod, 3);
+  plan.applyLessonUnitChoice(state, "2026-12-21", "p2", "割合", "比例と反比例");
+  assert.equal(target.unit, "割合");
+  assert.equal(target.content, "", "ずれた学習内容を残さない");
+  target.content = "割合の手入力";
+  plan.applyLessonUnitChoice(state, "2026-12-21", "p2", "割合", "割合");
+  assert.equal(target.content, "割合の手入力", "同じ単元名のままなら手入力を守る");
+  plan.applyLessonUnitChoice(state, "2026-12-21", "p2", "", "割合");
+  assert.equal(target.content, "");
+
+  // 教科を変えると候補も切り替わり、学習内容リストが無い単元はその旨が分かる。
+  const japanese = plan.getCell(state, "2026-12-21", "p3");
+  const japaneseOptions = plan.lessonDetailSelectOptions(state, japanese);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(japaneseOptions.unitOptions.map((option) => option.value))),
+    ["漢字の広場", "物語"]);
+  const switchedOptions = plan.lessonDetailSelectOptions(state,
+    { subject: "国語", unit: "比例と反比例", content: "比例のグラフをかく" },
+    { dateKey: "2026-12-21", rowId: "p1" });
+  assert.equal(switchedOptions.unitOptions[0].source, "current",
+    "教科変更直後の単元は過去の入力ではなく入力中として出す");
+  assert.equal(japaneseOptions.hasContents, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(japaneseOptions.contentOptions)), []);
+
+  // 右パネルにはプルダウンと自由入力欄が並び、欠課では編集部品が止まる。
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/drive.js"), context, { filename: "js/drive.js" });
+  vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
+  const panel = { dataset: { activePane: "input" }, innerHTML: "", querySelector() { return null; }, querySelectorAll() { return []; } };
+  const getElementById = context.document.getElementById.bind(context.document);
+  context.document.getElementById = (id) => id === "editorPanel" ? panel : getElementById(id);
+  context.WEEKLY_RENDER.renderSidebar(state, { dateKey: "2026-12-21", rowId: "p1" });
+  assert.ok(panel.innerHTML.indexOf('id="sideUnitSelect"') < panel.innerHTML.indexOf('id="sideUnit"'));
+  assert.ok(panel.innerHTML.indexOf('id="sideContentSelect"') < panel.innerHTML.indexOf('id="sideContent"'));
+  assert.match(panel.innerHTML, /比例と反比例（12月・全3時間/);
+  assert.match(panel.innerHTML, /3時間目：比例のグラフをかく/);
+  assert.match(panel.innerHTML, /直接入力もできます/);
+  assert.match(panel.innerHTML, /直接入力・書き換えもできます/);
+
+  context.WEEKLY_RENDER.renderSidebar(state, { dateKey: "2026-12-21", rowId: "p3" });
+  assert.match(panel.innerHTML, /id="sideContentSelect"[^>]* disabled/);
+  assert.match(panel.innerHTML, /この単元に学習内容リストがありません。下の欄へ直接入力できます。/);
+
+  plan.applyLessonSubjectChoice(cell, "__absent__");
+  context.WEEKLY_RENDER.renderSidebar(state, { dateKey: "2026-12-21", rowId: "p1" });
+  assert.match(panel.innerHTML, /id="sideUnitSelect"[^>]* disabled/);
+  assert.match(panel.innerHTML, /id="sideContentSelect"[^>]* disabled/);
+
+  const editor = read("js/editor.js");
+  const styles = read("styles.css");
+  assert.match(editor, /target\.id === "sideUnitSelect"/);
+  assert.match(editor, /target\.id === "sideContentSelect"/);
+  assert.match(editor, /syncSideDetailSelects\(\)/);
+  assert.match(styles, /body\.share-view \.settings-panel/);
 });
