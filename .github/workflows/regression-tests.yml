@@ -21,3 +21,5 @@ jobs:
           node-version: 22
       - name: Run regression tests
         run: node --test tests/regression.test.cjs
+      - name: Run browser layout check
+        run: node tests/layout-check.mjs
