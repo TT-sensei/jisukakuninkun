@@ -376,6 +376,8 @@ function buildNewSchoolYearState(state) {
   next.settings.initialHoursDate = "";
   next.settings.termStarts = { term1: "", term2: "", term3: "" };
   next.settings.yearEndDate = "";
+  // 学年が変わるので、教科の絞り込みは新しい学年の標準構成に戻す。
+  next.settings.subjectVisibility = {};
   next.settings.setupGuideSeen = true;
   return normalizeState(next);
 }

@@ -12,7 +12,7 @@ function timetableValue(day, period) {
 
 function subjectOptions(selected) {
   return '<option value="">—</option>' +
-    WEEKLY_PLAN.SUBJECTS.map(function(subject) {
+    WEEKLY_PLAN.visibleSubjects(WEEKLY_STATE.state, [selected]).map(function(subject) {
       return '<option value="' + escapeHTML(subject.id) + '"' +
         (selected === subject.id ? " selected" : "") + ">" +
         escapeHTML(subject.label) + "</option>";

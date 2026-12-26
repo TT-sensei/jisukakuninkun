@@ -24,6 +24,73 @@ const SUBJECTS = [
   { id: "行事", label: "行事", color: "#66727e", countedDefault: false }
 ];
 
+// 学年ごとの標準の教科構成（学習指導要領）。生活は1・2年、理科・社会・
+// 総合は3年以上、外国語は3年以上（3・4年は外国語活動だが、既存データの
+// 教科idは「外国語」のまま）、家庭は5・6年、委員会・クラブは4年以上。
+// 学校ごとの事情に合わせ、設定（subjectVisibility）で先生が調整できる。
+const GRADE_SUBJECT_IDS = {
+  1: ["国語", "算数", "生活", "音楽", "図工", "体育", "道徳", "書写", "学活", "行事"],
+  2: ["国語", "算数", "生活", "音楽", "図工", "体育", "道徳", "書写", "学活", "行事"],
+  3: ["国語", "社会", "算数", "理科", "音楽", "図工", "体育", "道徳", "外国語", "総合", "書写", "学活", "行事"],
+  4: ["国語", "社会", "算数", "理科", "音楽", "図工", "体育", "道徳", "外国語", "総合", "書写", "学活", "委員会", "クラブ", "行事"],
+  5: ["国語", "社会", "算数", "理科", "音楽", "図工", "家庭", "体育", "道徳", "外国語", "総合", "書写", "学活", "委員会", "クラブ", "行事"],
+  6: ["国語", "社会", "算数", "理科", "音楽", "図工", "家庭", "体育", "道徳", "外国語", "総合", "書写", "学活", "委員会", "クラブ", "行事"]
+};
+
+// 学級の表記（「6-1」「6年1組」など）から学年を取り出す。取れなければ0。
+function parseGrade(gradeClass) {
+  const match = String(gradeClass || "").match(/[1-6]/);
+  return match ? Number(match[0]) : 0;
+}
+
+function normalizeSubjectVisibility(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {};
+  SUBJECTS.forEach(function(subject) {
+    if (typeof source[subject.id] === "boolean") result[subject.id] = source[subject.id];
+  });
+  return result;
+}
+
+// 設定の上書きがあればそれを、無ければ学年の標準構成を使う。
+// 学年が分からなければ全教科を表示する。
+function isSubjectVisible(state, subjectId) {
+  const overrides = state && state.settings ? state.settings.subjectVisibility : null;
+  if (overrides && typeof overrides[subjectId] === "boolean") return overrides[subjectId];
+  const grade = parseGrade(state && state.meta ? state.meta.gradeClass : "");
+  if (!grade) return true;
+  return GRADE_SUBJECT_IDS[grade].includes(subjectId);
+}
+
+// 既に入力されている教科（コマ・時間割・年間単元）。絞り込みで
+// 入力済みの教科が見えなくなる事故を避けるため、選択肢に残す。
+function enteredSubjectIds(state) {
+  const found = new Set();
+  if (!state) return found;
+  Object.values(state.cells || {}).forEach(function(day) {
+    Object.values(day || {}).forEach(function(cell) {
+      if (cell && cell.subject) found.add(cell.subject);
+      if (cell && cell.originalSubject) found.add(cell.originalSubject);
+    });
+  });
+  Object.values(state.timetable || {}).forEach(function(day) {
+    Object.values(day || {}).forEach(function(subject) {
+      if (subject) found.add(subject);
+    });
+  });
+  Object.keys(state.annualUnits || {}).forEach(function(subject) { found.add(subject); });
+  return found;
+}
+
+// 教科ボタン・プルダウンに出す教科。絞り込み＋入力済み＋指定の教科。
+function visibleSubjects(state, extraIds) {
+  const keep = enteredSubjectIds(state);
+  (extraIds || []).forEach(function(id) { if (id) keep.add(id); });
+  return SUBJECTS.filter(function(subject) {
+    return keep.has(subject.id) || isSubjectVisible(state, subject.id);
+  });
+}
+
 const ROW_DEFS = [
   { id: "event", type: "text", labelKey: "event", defaultLabel: "行事予定" },
   { id: "morning", type: "text", labelKey: "morning", defaultLabel: "朝" },
@@ -300,6 +367,7 @@ function defaultState() {
       termStarts: { term1: "", term2: "", term3: "" },
       yearEndDate: "",
       countSubjects: {},
+      subjectVisibility: {},
       showLessonContentInPrint: true,
       showUnitProgressInPrint: true,
       setupGuideSeen: false,
@@ -339,6 +407,7 @@ function normalizeState(raw) {
       yearEndDate: isValidISODate((source.settings || {}).yearEndDate)
         ? (source.settings || {}).yearEndDate : "",
       countSubjects: normalizeCountSubjects((source.settings || {}).countSubjects),
+      subjectVisibility: normalizeSubjectVisibility((source.settings || {}).subjectVisibility),
       // 初回案内は保存データが無い初回だけ出す。既存データ（項目が無いもの）は
       // 案内済みとして扱い、既存ユーザーに突然出さない。
       setupGuideSeen: source.settings && Object.prototype.hasOwnProperty.call(source.settings, "setupGuideSeen")

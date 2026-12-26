@@ -2198,3 +2198,127 @@ details.dashboard-hero[open] {
     height: 18px;
   }
 }
+
+/* 実機の表示領域（1366×768のPCでもタブやアドレスバーの分だけ狭く、
+   表示領域は650px前後になる）でも6校時まで見えるための、もう一段の調整。
+   入力画面だけに効かせ、印刷と印刷プレビューの見た目は変えない。
+   学習内容と進み具合の文字の大きさは保ち、見出しの重なりと余白で稼ぐ。
+   この予算は回帰テスト（layout budget）と tests/layout-check.mjs で検算する。 */
+@media screen and (max-height: 700px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .app-header {
+    padding-top: 4px;
+    padding-bottom: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .header-actions {
+    min-height: 28px;
+    padding: 0 0 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    margin-bottom: 3px;
+    padding-bottom: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp-bar {
+    margin-bottom: 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp {
+    min-height: 24px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 1px 10px;
+    margin-bottom: 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    min-height: 21px;
+  }
+  /* 学級・週・タイトルの見出しはヘッダーと重なるので、低い画面の入力時は畳む */
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    display: none;
+  }
+  body[data-view-mode="input"]:not(.share-view) .date-head {
+    height: 21px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-event .plan-cell {
+    height: 21px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .plan-cell {
+    height: 17px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-lesson .plan-cell {
+    height: 48px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-lesson .plan-cell {
+    height: 51px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding: 1px 6px;
+    gap: 1px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    height: 19px;
+    min-height: 19px;
+    padding: 1px 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    height: 15px;
+    padding: 0 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson-meta {
+    min-height: 12px;
+    padding: 0 5px;
+  }
+}
+
+@media screen and (max-height: 700px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .brand h1 {
+    font-size: 20px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .status-help {
+    display: none;
+  }
+  body[data-view-mode="input"]:not(.share-view) .week-nav button {
+    min-height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .header-button {
+    min-height: 28px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .workspace {
+    padding-top: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel {
+    padding-top: 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .view-mode-button {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+@media screen and (max-height: 700px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-lesson {
+    padding: 1px 6px;
+    gap: 1px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-subject {
+    height: 19px;
+    min-height: 19px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-unit {
+    height: 15px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-text {
+    min-height: 18px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    font-size: 11px;
+    line-height: 1.1;
+  }
+}

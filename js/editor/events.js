@@ -318,6 +318,14 @@ function bindEditorEvents() {
       return;
     }
 
+    if (event.target.closest("#subjectVisibilityReset")) {
+      WEEKLY_STATE.state.settings.subjectVisibility = {};
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      renderSettingsModalSafe();
+      return;
+    }
+
     if (event.target.closest("#settingsClose")) {
       closeSettingsModal();
       return;
@@ -626,6 +634,18 @@ function bindEditorEvents() {
     if (target.id === "initialHoursDate") {
       WEEKLY_STATE.state.settings.initialHoursDate =
         WEEKLY_PLAN.isValidISODate(target.value) ? target.value : "";
+      WEEKLY_STATE.queueSave();
+      renderAllWithSelection();
+      return;
+    }
+
+    if (target.dataset.subjectVisible) {
+      const subject = target.dataset.subjectVisible;
+      if (!WEEKLY_PLAN.SUBJECTS.some(function(item) { return item.id === subject; })) return;
+      if (!WEEKLY_STATE.state.settings.subjectVisibility || typeof WEEKLY_STATE.state.settings.subjectVisibility !== "object") {
+        WEEKLY_STATE.state.settings.subjectVisibility = {};
+      }
+      WEEKLY_STATE.state.settings.subjectVisibility[subject] = !!target.checked;
       WEEKLY_STATE.queueSave();
       renderAllWithSelection();
       return;

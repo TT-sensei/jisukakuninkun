@@ -116,16 +116,16 @@ function setArmedSubjectStamp(subject) {
 
 function buildSubjectStampBar() {
   const bar = document.getElementById("subjectStampBar");
-  if (!bar || bar.dataset && bar.dataset.built === "true") return;
+  if (!bar) return;
+  // 学年や表示設定で教科が変わるため、毎回作り直す。
   bar.innerHTML = '<span class="subject-stamp-label">教科</span>' +
-    WEEKLY_PLAN.SUBJECTS.map(function(subject) {
+    WEEKLY_PLAN.visibleSubjects(WEEKLY_STATE.state).map(function(subject) {
       return '<button type="button" class="subject-stamp" data-subject-stamp="' +
         escapeHTML(subject.id) + '" aria-pressed="false" ' +
         'title="' + escapeHTML(subject.label) + 'を選んでコマを押すと入ります" ' +
         'style="--subject-color:' + escapeHTML(subject.color) + '">' +
         escapeHTML(subject.label) + '</button>';
     }).join("");
-  if (bar.dataset) bar.dataset.built = "true";
   setArmedSubjectStamp(armedSubjectStamp);
 }
 
@@ -224,6 +224,7 @@ function removeEmptyWeekGuideIfFilled() {
 }
 
 function renderAllWithSelection() {
+  buildSubjectStampBar();
   WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
   WEEKLY_RENDER.renderSidebar(WEEKLY_STATE.state, selectedCell);
   highlightSelectedCell();
@@ -234,6 +235,7 @@ function updateMetaField(id, field) {
   if (!element) return;
   WEEKLY_STATE.state.meta[field] = element.value;
   WEEKLY_STATE.queueSave();
+  buildSubjectStampBar();
   WEEKLY_RENDER.renderPreview(WEEKLY_STATE.state);
 }
 

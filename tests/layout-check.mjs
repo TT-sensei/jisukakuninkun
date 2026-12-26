@@ -1,4 +1,4 @@
-// 実ブラウザで1366×768の入力画面を測るレイアウトテスト。
+// 実ブラウザで1366×768と1366×650（実機PCの表示領域）の入力画面を測るレイアウトテスト。
 // 依存パッケージは使わず、Chrome/Chromiumをヘッドレスで起動して
 // DevTools Protocol（Node標準のWebSocket）で測る。
 // CI（ubuntu-latest）にはGoogle Chromeが入っている前提。
@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const VIEWPORT = { width: 1366, height: 768 };
+const VIEWPORTS = [{ width: 1366, height: 768 }, { width: 1366, height: 650 }];
 
 function findChrome() {
   const candidates = [
@@ -83,9 +83,10 @@ async function main() {
     };
 
     await send("Page.enable");
-    await send("Emulation.setDeviceMetricsOverride", {
-      width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false,
+    const setViewport = (viewport) => send("Emulation.setDeviceMetricsOverride", {
+      width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false,
     });
+    await setViewport(VIEWPORTS[0]);
     const url = "file://" + path.join(root, "index.html");
     await send("Page.navigate", { url });
     await sleep(1200);
@@ -104,7 +105,7 @@ async function main() {
 
     const results = [];
     const empty = await evaluate(measure);
-    results.push(["空週（案内あり）", empty]);
+    results.push(["1366×768 空週（案内あり）", empty, VIEWPORTS[0]]);
 
     // 入力が始まった週（案内なし・学習内容あり）も測る
     await evaluate(`(() => {
@@ -120,31 +121,68 @@ async function main() {
     await send("Page.reload");
     await sleep(1200);
     const filled = await evaluate(measure);
-    results.push(["入力済み週（案内なし・学習内容あり）", filled]);
+    results.push(["1366×768 入力済み週（案内なし・学習内容あり）", filled, VIEWPORTS[0]]);
+
+    // 実機PCの表示領域（タブやアドレスバーの分だけ狭い650px）でも測る
+    await setViewport(VIEWPORTS[1]);
+    await sleep(300);
+    const filled650 = await evaluate(measure);
+    results.push(["1366×650 入力済み週（案内なし・学習内容あり）", filled650, VIEWPORTS[1]]);
 
     if (process.env.LAYOUT_SCREENSHOT) {
       const shot = await send("Page.captureScreenshot", { format: "png" });
       fs.writeFileSync(process.env.LAYOUT_SCREENSHOT, Buffer.from(shot.result.data, "base64"));
     }
 
+    await evaluate(`localStorage.removeItem('tt-sensei-weekly-plan-v2')`);
+    await send("Page.reload");
+    await sleep(1200);
+    const empty650 = await evaluate(measure);
+    results.push(["1366×650 空週（案内あり）", empty650, VIEWPORTS[1]]);
+
     let failed = false;
-    for (const [label, result] of results) {
+    for (const [label, result, viewport] of results) {
       console.log(`layout-check ${label}: 6校時下端=${result.sixthBottom}px / 画面高=${result.innerHeight}px`);
-      if (result.lessonCount < 6 || result.sixthBottom === null || result.sixthBottom > VIEWPORT.height) {
-        console.error(`layout-check FAIL: ${label}で6校時が画面内（${VIEWPORT.height}px）に収まっていません`);
+      if (result.lessonCount < 6 || result.sixthBottom === null || result.sixthBottom > viewport.height) {
+        console.error(`layout-check FAIL: ${label}で6校時が画面内（${viewport.height}px）に収まっていません`);
         failed = true;
       }
     }
     ws.close();
-    if (failed) process.exit(1);
-    console.log("layout-check: OK（1366×768で1〜6時間目が見えます）");
+    if (!failed) console.log("layout-check: OK（1366×768と1366×650で1〜6時間目が見えます）");
+    return failed ? 1 : 0;
   } finally {
-    proc.kill("SIGKILL");
-    fs.rmSync(profile, { recursive: true, force: true });
+    // Chromeの終了を待ってから一時フォルダを消す。削除に失敗しても
+    // テスト結果自体は変えない（CIでたまに落ちるのを防ぐ）。
+    try {
+      const exited = new Promise((resolve) => proc.once("exit", resolve));
+      proc.kill("SIGTERM");
+      const timeout = sleep(3000).then(() => "timeout");
+      if (await Promise.race([exited, timeout]) === "timeout") {
+        proc.kill("SIGKILL");
+        await Promise.race([exited, sleep(2000)]);
+      }
+    } catch (error) {
+      console.warn("layout-check: Chromeの終了待ちに失敗しました", error.message);
+    }
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        fs.rmSync(profile, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (attempt === 4) {
+          console.warn("layout-check: 一時フォルダの削除に失敗しました（結果には影響しません）", error.message);
+        } else {
+          await sleep(300);
+        }
+      }
+    }
   }
 }
 
-main().catch((error) => {
+main().then((code) => {
+  process.exit(code || 0);
+}).catch((error) => {
   console.error("layout-check:", error.message);
   process.exit(1);
 });

@@ -2433,7 +2433,8 @@ test("subject stamp fills lesson cells repeatedly and view mode separates input 
   context.WEEKLY_RENDER.updatePrintLessonView = () => {};
 
   context.WEEKLY_EDITOR.bindEditorEvents();
-  assert.equal((bar.innerHTML.match(/data-subject-stamp=/g) || []).length, 17, "教科スタンプは全教科分");
+  assert.equal((bar.innerHTML.match(/data-subject-stamp=/g) || []).length, 16, "6年では生活を除く16教科");
+  assert.doesNotMatch(bar.innerHTML, /data-subject-stamp="生活"/);
   assert.equal(context.WEEKLY_EDITOR.getViewMode(), "input");
 
   const dateKey = context.WEEKLY_STATE.state.meta.weekStart;
@@ -3066,4 +3067,70 @@ test("layout budget keeps period 6 inside 1366x768 in input mode", () => {
   const unit = px(/\.inline-unit \{\s*height: (\d+)px;/, "単元欄");
   const meta = px(/\.inline-lesson-meta \{\s*min-height: (\d+)px;/, "学習内容の行");
   assert.ok(subject + unit + meta + 10 <= lessonFilled, "学習内容入りのコマの中身がはみ出します");
+
+  // 実機の表示領域650px向けの、もう一段の予算（max-height: 700px）
+  const compact = css.slice(css.lastIndexOf("実機の表示領域"));
+  assert.match(compact, /@media screen and \(max-height: 700px\)/);
+  assert.match(compact, /\.plan-heading \{\s*display: none;/);
+  const px650 = (pattern, label) => {
+    const match = compact.match(pattern);
+    assert.ok(match, label + " が650px予算ブロックにありません");
+    return Number(match[1]);
+  };
+  const lesson650 = px650(/\.row-lesson \.plan-cell \{\s*height: (\d+)px;/, "授業コマ（650px・空週）");
+  const lessonFilled650 = px650(/preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: (\d+)px;/, "授業コマ（650px・入力済み週）");
+  assert.ok(lesson650 < lesson && lessonFilled650 < lessonFilled, "650pxではコマを一段低くします");
+  // 実測（2026-12-26、1366×650）: 空週646px・入力済み週636px。
+  // 行の高さが増えたら実測も超えるので、予算値そのものを上限で止める。
+  assert.ok(lesson650 <= 48 && lessonFilled650 <= 51, "650pxのコマ高さ予算を超えています");
+});
+
+test("subjects are filtered by grade, adjustable in settings, and entered subjects stay", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+  const ids = (state, extra) => plan.visibleSubjects(state, extra).map((s) => s.id);
+
+  const grade6 = plan.normalizeState({ meta: { gradeClass: "6-1" } });
+  assert.ok(!ids(grade6).includes("生活"), "6年に生活は出ない");
+  assert.ok(ids(grade6).includes("家庭") && ids(grade6).includes("委員会"));
+
+  const grade2 = plan.normalizeState({ meta: { gradeClass: "2年1組" } });
+  assert.ok(ids(grade2).includes("生活"));
+  for (const hidden of ["社会", "理科", "家庭", "外国語", "総合", "委員会", "クラブ"]) {
+    assert.ok(!ids(grade2).includes(hidden), "2年に" + hidden + "は出ない");
+  }
+
+  const grade3 = plan.normalizeState({ meta: { gradeClass: "3-2" } });
+  assert.ok(ids(grade3).includes("理科") && ids(grade3).includes("外国語") && ids(grade3).includes("総合"));
+  assert.ok(!ids(grade3).includes("家庭") && !ids(grade3).includes("委員会") && !ids(grade3).includes("生活"));
+
+  const unknown = plan.normalizeState({ meta: { gradeClass: "" } });
+  assert.equal(ids(unknown).length, plan.SUBJECTS.length, "学年未設定は全教科");
+
+  // 設定で調整できる（上書きが標準構成より優先される）
+  const adjusted = plan.normalizeState({
+    meta: { gradeClass: "6-1" },
+    settings: { subjectVisibility: { "生活": true, "家庭": false } }
+  });
+  assert.ok(ids(adjusted).includes("生活"));
+  assert.ok(!ids(adjusted).includes("家庭"));
+
+  // 入力済みの教科は、絞り込みでも選択肢に残る
+  const entered = plan.normalizeState({ meta: { gradeClass: "6-1" } });
+  const dateKey = Object.keys(entered.cells)[0];
+  entered.cells[dateKey].p1 = plan.createLessonCell("生活", "あさがお");
+  assert.ok(ids(entered).includes("生活"), "入力済みの生活は残る");
+  assert.ok(ids(grade6, ["生活"]).includes("生活"), "指定した教科は残る");
+
+  // 旧データ（subjectVisibilityなし）はデフォルトで読める
+  const legacy = plan.normalizeState(JSON.parse(JSON.stringify(grade6)));
+  assert.equal(Object.keys(legacy.settings.subjectVisibility).length, 0);
+
+  // 設定画面と配線
+  const render = read("js/render.js");
+  assert.match(render, /data-subject-visible/);
+  assert.match(render, /表示する教科/);
+  const editor = readScripts("js/editor/");
+  assert.match(editor, /data-subject-visible|dataset\.subjectVisible/);
+  assert.match(editor, /subjectVisibilityReset/);
 });

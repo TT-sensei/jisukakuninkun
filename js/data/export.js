@@ -5,6 +5,11 @@
 window.WEEKLY_PLAN = {
   WEEKLY_PLAN_VERSION,
   SUBJECTS,
+  GRADE_SUBJECT_IDS,
+  parseGrade,
+  isSubjectVisible,
+  enteredSubjectIds,
+  visibleSubjects,
   ROW_DEFS,
   DEFAULT_LABELS,
   toISODate,
