@@ -122,29 +122,57 @@ function printScaleForState(state) {
 }
 
 
-function seasonalDecoration(state, side) {
-  // Canva版の季節イラストの代わりに、自前の簡単なSVGモチーフで温かさを出す。
-  const monday = WEEKLY_PLAN.fromISODate(state.meta.weekStart);
-  const thursday = new Date(monday);
-  thursday.setDate(monday.getDate() + 3);
-  const month = thursday.getMonth() + 1;
-  let motif = "";
-  if (month >= 3 && month <= 5) {
-    motif = '<g class="motif-flower"><circle cx="32" cy="18" r="9"/><circle cx="18" cy="30" r="9"/><circle cx="46" cy="30" r="9"/><circle cx="24" cy="43" r="9"/><circle cx="40" cy="43" r="9"/><circle class="motif-center" cx="32" cy="31" r="7"/></g>' +
-      '<path class="motif-stem" d="M32 48 C31 56 29 61 25 66"/><path class="motif-leaf" d="M30 57 C20 52 15 54 12 61 C20 64 27 63 30 57Z"/>';
-  } else if (month >= 6 && month <= 8) {
-    motif = '<g class="motif-sun"><circle cx="32" cy="34" r="14"/>' +
-      '<path d="M32 6v9M32 53v9M6 34h9M49 34h9M14 16l6 6M44 46l6 6M50 16l-6 6M20 46l-6 6"/></g>' +
-      '<circle class="motif-dot" cx="12" cy="61" r="4"/><circle class="motif-dot" cx="52" cy="61" r="4"/>';
-  } else if (month >= 9 && month <= 11) {
-    motif = '<path class="motif-autumn-leaf" d="M32 5 C43 18 51 27 48 42 C45 55 36 62 25 60 C14 58 9 47 15 34 C19 25 26 16 32 5Z"/>' +
-      '<path class="motif-stem" d="M31 18 C29 34 27 49 21 65"/><circle class="motif-dot" cx="52" cy="57" r="4"/>';
-  } else {
-    motif = '<g class="motif-snow"><path d="M32 5v58M8 19l48 30M56 19L8 49M32 5l-8 9M32 5l8 9M32 63l-8-9M32 63l8-9M8 19l12 1M8 19l5 11M56 49l-12-1M56 49l-5-11M56 19l-12 1M56 19l-5 11M8 49l12-1M8 49l5-11"/></g>' +
-      '<circle class="motif-dot" cx="11" cy="61" r="4"/><circle class="motif-dot" cx="53" cy="8" r="3"/>';
+function printDecoration(state, side) {
+  // 印刷シートの見出し左右に出すイラスト（月・行事の自作SVGモチーフ）。
+  // 入力画面ではCSSで隠す。右側は少し小さく左右反転して添える。
+  const motif = WEEKLY_PLAN.resolvePrintIllustration(state);
+  if (!motif) {
+    return '<div class="plan-decoration plan-decoration-' + side + '" aria-hidden="true"></div>';
   }
-  return '<div class="plan-decoration plan-decoration-' + side + '" aria-hidden="true">' +
-    '<svg viewBox="0 0 64 70" focusable="false">' + motif + '</svg></div>';
+  return '<div class="plan-decoration plan-decoration-' + side +
+    '" data-print-illustration="' + escapeHTML(motif.id) + '" aria-hidden="true">' +
+    motif.svg + '</div>';
+}
+
+// 設定画面のイラスト選択。自動・なし・その月の3つ・行事13個を
+// サムネイル付きで並べる。特定のイラストを選んだ場合は月が変わっても
+// そのまま出るため、今月の候補に無い選択中モチーフも先頭に残す。
+function printIllustrationOptions(state) {
+  const choice = WEEKLY_PLAN.normalizePrintIllustration(state.settings.printIllustration);
+  const month = WEEKLY_PLAN.printIllustrationMonth(state);
+  const monthly = WEEKLY_PLAN.printMotifsForMonth(month);
+  const events = WEEKLY_PLAN.printEventMotifs();
+  const shown = new Set(monthly.concat(events).map(function(motif) { return motif.id; }));
+  const selectedElsewhere = choice !== "auto" && choice !== "none" && !shown.has(choice)
+    ? WEEKLY_PLAN.printMotifs().filter(function(motif) { return motif.id === choice; })
+    : [];
+
+  function tile(value, label, svg) {
+    return '<label class="print-illustration-option">' +
+      '<input type="radio" name="printIllustration" value="' + escapeHTML(value) + '"' +
+      (choice === value ? " checked" : "") + '>' +
+      '<span class="print-illustration-thumb">' + (svg || "") + '</span>' +
+      '<span class="print-illustration-name">' + escapeHTML(label) + '</span></label>';
+  }
+  function group(label, motifs) {
+    if (!motifs.length) return "";
+    return '<div class="print-illustration-group"><span class="print-illustration-group-label">' +
+      escapeHTML(label) + '</span><div class="print-illustration-grid">' +
+      motifs.map(function(motif) { return tile(motif.id, motif.name, motif.svg); }).join("") +
+      '</div></div>';
+  }
+
+  // 自動のサムネイルは、実際に印刷へ出る絵（その月の1つ目で固定）。
+  const autoMotif = monthly.length ? monthly[0] : null;
+  return '<div class="print-illustration-groups">' +
+    '<div class="print-illustration-grid print-illustration-grid-main">' +
+      tile("auto", "月のイラスト（自動）", autoMotif ? autoMotif.svg : "") +
+      tile("none", "なし", "") +
+    '</div>' +
+    group("選択中", selectedElsewhere) +
+    group(month + "月のイラスト", monthly) +
+    group("行事のイラスト", events) +
+    '</div>';
 }
 
 // その場の短い説明を開く「？」ボタン。説明文は editor.js の HELP_TOPICS にある。
@@ -752,14 +780,14 @@ function renderPreview(state) {
       (state.settings.showLessonContentInPrint === false ? ' hide-lesson-content' : '') +
       (state.settings.showUnitProgressInPrint === false ? ' hide-unit-progress' : '') +
       '">' +
-      '<div class="plan-heading">' + seasonalDecoration(state, "left") +
+      '<div class="plan-heading">' + printDecoration(state, "left") +
         '<div class="plan-heading-main">' +
           '<div class="plan-kicker">' + escapeHTML(state.meta.schoolName || "") + "</div>" +
           '<h1>' + escapeHTML(state.meta.gradeClass || "") + ' <span>' + escapeHTML(formatWeekLabel(state.meta.weekStart)) +
           '</span> <strong>' + escapeHTML(state.meta.title || "週案") + "</strong></h1>" +
           '<div class="plan-date-range">' + escapeHTML(formatWeekDateRange(state)) + "</div>" +
         "</div>" +
-        '<div class="plan-heading-side">' + seasonalDecoration(state, "right") +
+        '<div class="plan-heading-side">' + printDecoration(state, "right") +
           (state.meta.teacherName ? '<div class="teacher-name">' + escapeHTML(state.meta.teacherName) + "</div>" : "") +
         "</div>" +
       "</div>" +
@@ -1291,6 +1319,9 @@ function renderSettingsModal(state, group) {
           (state.settings.printTheme === item[0] ? " checked" : "") +
           '><span><i class="theme-swatch theme-swatch-' + item[0] + '"></i>' + item[1] + '</span></label>';
       }).join("") + '</div></div>' +
+      '<div class="print-setting-row print-illustration-row"><span class="print-setting-label">イラスト</span>' +
+      printIllustrationOptions(state) + '</div>' +
+      '<p class="settings-explain">「月のイラスト（自動）」は、表示中の週の月の1つ目のイラストを自動で出します。その月のほかのイラストや行事のイラストも下から選べます。特定のイラストを選んだ場合は、月が変わってもそのまま出ます。自動に戻したいときは「月のイラスト（自動）」を選び直してください。</p>' +
       '<div class="print-setting-row"><span class="print-setting-label">休業日・祝日の表示</span>' +
       '<div class="segmented">' +
       [["band", "大きな文字"], ["stripe", "斜線"]].map(function(item) {

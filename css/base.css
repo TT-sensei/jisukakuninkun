@@ -2375,7 +2375,7 @@ body.share-view .absence-label {
 }
 
 /* Canva版学習予定表に寄せた紙面テーマ（2026-12-24） ------------------ */
-/* 背景色・季節モチーフ・教科色。主に印刷と共有表示。 */
+/* 背景色・印刷イラスト・教科色。主に印刷と共有表示。 */
 
 .print-sheet {
   --sheet-bg: #fde3ea;
@@ -2386,8 +2386,6 @@ body.share-view .absence-label {
   --sheet-border: #c99aa6;
   --sheet-notice-bg: #fffaf7;
   --sheet-holiday-bg: #fff5f7;
-  --motif-main: #ef7d9b;
-  --motif-sub: #6bb6d6;
   background: var(--sheet-bg);
   border-radius: 14px;
   -webkit-print-color-adjust: exact;
@@ -2403,8 +2401,6 @@ body.share-view .absence-label {
   --sheet-border: #93bfd2;
   --sheet-notice-bg: #fbfeff;
   --sheet-holiday-bg: #f2fbff;
-  --motif-main: #57aed3;
-  --motif-sub: #ef7d9b;
 }
 
 .print-sheet.print-theme-green {
@@ -2416,8 +2412,6 @@ body.share-view .absence-label {
   --sheet-border: #98c4a2;
   --sheet-notice-bg: #fdfff8;
   --sheet-holiday-bg: #f4fdf4;
-  --motif-main: #62b97e;
-  --motif-sub: #e8a63c;
 }
 
 .print-sheet.print-theme-yellow {
@@ -2429,8 +2423,6 @@ body.share-view .absence-label {
   --sheet-border: #d3ba78;
   --sheet-notice-bg: #fffdf4;
   --sheet-holiday-bg: #fffaf0;
-  --motif-main: #eab543;
-  --motif-sub: #62a66c;
 }
 
 .print-sheet.print-theme-none {
@@ -2442,11 +2434,9 @@ body.share-view .absence-label {
   --sheet-border: #b9c4ca;
   --sheet-notice-bg: #fffaf1;
   --sheet-holiday-bg: #fdf3ee;
-  --motif-main: #9db4be;
-  --motif-sub: #c9a294;
 }
 
-/* 見出しと自前の季節モチーフ */
+/* 見出しと印刷イラスト（月・行事モチーフ） */
 .print-sheet .plan-heading {
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr) 74px;
@@ -2472,54 +2462,6 @@ body.share-view .absence-label {
   width: 46px;
   opacity: .82;
   transform: scaleX(-1);
-}
-
-.motif-flower circle {
-  fill: var(--motif-main);
-}
-
-.motif-flower .motif-center {
-  fill: #ffd65c;
-}
-
-.motif-stem {
-  fill: none;
-  stroke: #4c9668;
-  stroke-width: 3.5;
-  stroke-linecap: round;
-}
-
-.motif-leaf {
-  fill: #62b97e;
-}
-
-.motif-sun circle {
-  fill: #ffd65c;
-  stroke: #e8a63c;
-  stroke-width: 3;
-}
-
-.motif-sun path {
-  fill: none;
-  stroke: #e8a63c;
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-
-.motif-autumn-leaf {
-  fill: #e98a3a;
-}
-
-.motif-snow path {
-  fill: none;
-  stroke: var(--motif-sub);
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.motif-dot {
-  fill: var(--sheet-accent);
 }
 
 .print-sheet .plan-heading-main {
@@ -2631,6 +2573,83 @@ body.share-view .absence-label {
 
 .print-sheet .notice-board-head h2 {
   color: var(--sheet-accent-dark);
+}
+
+/* 設定画面のイラスト選択（サムネイル付きラジオ） */
+.print-illustration-row {
+  align-items: start;
+}
+
+.print-illustration-groups {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.print-illustration-group-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.print-illustration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 6px;
+}
+
+.print-illustration-grid-main {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+}
+
+.print-illustration-option {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 4px 5px;
+  border: 1px solid #d4dadd;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.print-illustration-option input {
+  position: absolute;
+  opacity: 0;
+}
+
+.print-illustration-option:has(input:checked) {
+  border-color: var(--accent);
+  background: #eef6fb;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.print-illustration-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.print-illustration-thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 48px;
+}
+
+.print-illustration-thumb svg {
+  display: block;
+  width: 44px;
+  height: auto;
+}
+
+.print-illustration-name {
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: center;
 }
 
 /* 設定画面の背景色スウォッチ */

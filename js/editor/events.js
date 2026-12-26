@@ -709,7 +709,7 @@ function bindEditorEvents() {
       return;
     }
 
-    if (target.name === "printFontSize" || target.name === "printMargin" || target.name === "holidayDisplay" || target.name === "printTheme") {
+    if (target.name === "printFontSize" || target.name === "printMargin" || target.name === "holidayDisplay" || target.name === "printTheme" || target.name === "printIllustration") {
       WEEKLY_STATE.state.settings[target.name] = target.value;
       WEEKLY_STATE.queueSave();
       updatePrintOrientationStyle();

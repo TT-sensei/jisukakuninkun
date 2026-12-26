@@ -91,6 +91,52 @@ function visibleSubjects(state, extraIds) {
   });
 }
 
+// 印刷イラスト（月36個＋行事13個の自作SVGモチーフ）。
+// 設定 printIllustration は "auto"（その月の1つ目で固定）/
+// "none"（なし）/ モチーフid。
+// 特定のモチーフを選んだ場合は、月が変わってもそのまま出す（自動に戻したい
+// ときは「月のイラスト（自動）」を選び直す）。旧データに項目が無ければ auto。
+function printMotifs() {
+  const motifs = typeof SHUAN_MOTIFS !== "undefined" ? SHUAN_MOTIFS : [];
+  return Array.isArray(motifs) ? motifs : [];
+}
+
+function normalizePrintIllustration(value) {
+  const id = String(value || "");
+  if (id === "none") return "none";
+  return printMotifs().some(function(motif) { return motif.id === id; }) ? id : "auto";
+}
+
+// 表示中の週の月。週をまたぐ場合は木曜の月で判定する（既存の季節判定と同じ）。
+function printIllustrationMonth(state) {
+  const monday = fromISODate(state && state.meta ? state.meta.weekStart : "");
+  const thursday = new Date(monday);
+  thursday.setDate(monday.getDate() + 3);
+  return thursday.getMonth() + 1;
+}
+
+function printMotifsForMonth(month) {
+  return printMotifs().filter(function(motif) { return motif.group === month + "月"; });
+}
+
+function printEventMotifs() {
+  return printMotifs().filter(function(motif) { return motif.group === "行事"; });
+}
+
+// 実際に印刷へ出すモチーフ。なしの場合は null。
+function resolvePrintIllustration(state) {
+  const choice = normalizePrintIllustration(
+    state && state.settings ? state.settings.printIllustration : "auto");
+  if (choice === "none") return null;
+  if (choice !== "auto") {
+    return printMotifs().find(function(motif) { return motif.id === choice; }) || null;
+  }
+  // 自動はその月の1つ目で固定する。2つ目・3つ目や行事の絵にしたいときは
+  // 設定で選ぶ（選んだ絵は月が変わってもそのまま出る）。
+  const monthly = printMotifsForMonth(printIllustrationMonth(state));
+  return monthly.length ? monthly[0] : null;
+}
+
 const ROW_DEFS = [
   { id: "event", type: "text", labelKey: "event", defaultLabel: "行事予定" },
   { id: "morning", type: "text", labelKey: "morning", defaultLabel: "朝" },
@@ -359,6 +405,7 @@ function defaultState() {
       printMargin: "normal",
       holidayDisplay: "band",
       printTheme: "pink",
+      printIllustration: "auto",
       showTimeCount: true,
       annualHours: {},
       initialHours: {},
@@ -535,6 +582,7 @@ function normalizeState(raw) {
   state.settings.holidayDisplay = state.settings.holidayDisplay === "stripe" ? "stripe" : "band";
   state.settings.printTheme = ["pink", "blue", "green", "yellow", "none"].includes(state.settings.printTheme)
     ? state.settings.printTheme : "pink";
+  state.settings.printIllustration = normalizePrintIllustration(state.settings.printIllustration);
   state.settings.showLessonContentInPrint = state.settings.showLessonContentInPrint !== false;
   state.settings.showUnitProgressInPrint = state.settings.showUnitProgressInPrint !== false;
   // 試作段階で入れた設定が残っていても、無害に落とす。

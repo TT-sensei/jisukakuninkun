@@ -873,6 +873,72 @@ test("print settings default safely for old data and reject invalid values", () 
   assert.equal(chosen.settings.printTheme, "blue");
 });
 
+test("print illustration defaults to auto, resolves monthly/event/none, and survives share payloads", () => {
+  const context = makeContext();
+  const plan = context.WEEKLY_PLAN;
+
+  assert.equal(plan.printMotifs().length, 49);
+  assert.equal(plan.printMotifsForMonth(12).length, 3);
+  assert.equal(plan.printEventMotifs().length, 13);
+  assert.equal(new Set(plan.printMotifs().map((motif) => motif.id)).size, 49);
+
+  // 旧データ（項目なし）と不正値は自動になる
+  const old = plan.normalizeState({ version: 7, meta: { weekStart: "2026-12-21" }, settings: {}, cells: {} });
+  assert.equal(old.settings.printIllustration, "auto");
+  // 12月は自動で12月の1つ目（クリスマスツリー）で固定
+  assert.equal(plan.resolvePrintIllustration(old).id, "tree");
+
+  // 自動はその月の1つ目で固定する（1月はどの週も門松）。
+  // 2つ目・3つ目は設定で選べる（下の特定モチーフの確認と同じ仕組み）。
+  const january = ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"].map((weekStart) =>
+    plan.resolvePrintIllustration(
+      plan.normalizeState({ version: 7, meta: { weekStart }, settings: {}, cells: {} })).id);
+  assert.deepEqual(january, ["kadomatsu", "kadomatsu", "kadomatsu", "kadomatsu"]);
+  const daruma = plan.normalizeState({
+    version: 7, meta: { weekStart: "2027-01-04" },
+    settings: { printIllustration: "daruma" }, cells: {}
+  });
+  assert.equal(plan.resolvePrintIllustration(daruma).id, "daruma");
+
+  const invalid = plan.normalizeState({
+    version: 7, meta: { weekStart: "2026-12-21" },
+    settings: { printIllustration: "not-a-motif" }, cells: {}
+  });
+  assert.equal(invalid.settings.printIllustration, "auto");
+
+  // 特定モチーフは月が変わってもそのまま出る
+  const bus = plan.normalizeState({
+    version: 7, meta: { weekStart: "2027-01-04" },
+    settings: { printIllustration: "bus" }, cells: {}
+  });
+  assert.equal(bus.settings.printIllustration, "bus");
+  assert.equal(plan.resolvePrintIllustration(bus).id, "bus");
+
+  const none = plan.normalizeState({
+    version: 7, meta: { weekStart: "2026-12-21" },
+    settings: { printIllustration: "none" }, cells: {}
+  });
+  assert.equal(plan.resolvePrintIllustration(none), null);
+
+  // 週をまたぐ場合は木曜の月で判定する（2026-11-30の週は12月）
+  const spanning = plan.normalizeState({ version: 7, meta: { weekStart: "2026-11-30" }, settings: {}, cells: {} });
+  assert.equal(plan.printIllustrationMonth(spanning), 12);
+  assert.equal(plan.resolvePrintIllustration(spanning).group, "12月");
+
+  // 共有ペイロードに設定が乗り、授業メモは入らない
+  vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
+  vm.runInContext(read("js/share.js"), context, { filename: "js/share.js" });
+  const shared = plan.normalizeState({
+    version: 7, meta: { weekStart: "2026-12-21" },
+    settings: { printIllustration: "bus" },
+    cells: { "2026-12-21": { p1: { kind: "lesson", subject: "算数", unit: "比例", note: "秘密のメモ" } } }
+  });
+  context.WEEKLY_STATE.replaceState(shared, true, false);
+  const payload = vm.runInContext("buildSharePayload()", context);
+  assert.equal(payload.settings.printIllustration, "bus");
+  assert.equal(JSON.stringify(payload).includes("秘密のメモ"), false);
+});
+
 test("week label counts the week containing the 1st as week 1", () => {
   const context = makeContext();
   vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
