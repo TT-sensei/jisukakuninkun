@@ -9,8 +9,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="先生のための週案作成・時数集計・印刷・共有・保存ツール">
   <title>週案メーカー | TT-sensei</title>
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/workspace.css">
+  <link rel="stylesheet" href="css/print.css">
 </head>
 <body class="edu-app edu-style-editorial" data-view-mode="input">
   <header class="app-header edu-header">
@@ -157,10 +158,23 @@
     <p id="helpPopoverBody"></p>
   </div>
 
-  <script src="js/data.js"></script>
+  <script src="js/data/core.js"></script>
+  <script src="js/data/week-copy.js"></script>
+  <script src="js/data/annual.js"></script>
+  <script src="js/data/hours.js"></script>
+  <script src="js/data/units.js"></script>
+  <script src="js/data/ai-input.js"></script>
+  <script src="js/data/annual-units-import.js"></script>
+  <script src="js/data/export.js"></script>
   <script src="js/state.js"></script>
   <script src="js/render.js"></script>
-  <script src="js/editor.js"></script>
+  <script src="js/editor/core.js"></script>
+  <script src="js/editor/week-copy.js"></script>
+  <script src="js/editor/annual.js"></script>
+  <script src="js/editor/settings.js"></script>
+  <script src="js/editor/ai-input.js"></script>
+  <script src="js/editor/events.js"></script>
+  <script src="js/editor/export.js"></script>
   <script src="js/timetable.js"></script>
   <script src="js/file.js"></script>
   <script src="js/share.js"></script>

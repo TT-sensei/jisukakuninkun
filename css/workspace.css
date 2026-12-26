@@ -1,0 +1,2200 @@
+/* 画面用CSS（作業画面）。パソコン・タブレット向けレイアウト、
+   入力画面と印刷プレビューの分離、低い画面（1366×768）の高さ予算。
+   印刷だけに効くルールは css/print.css に分けてある。 */
+
+/* Desktop/tablet-first workspace layer.
+   Keep the established plan and print styles; this file defines the working layout. */
+:root {
+  --workspace-bg: #f2f4f5;
+  --workspace-surface: #ffffff;
+  --workspace-line: #d8dfe3;
+  --workspace-text: #26333b;
+  --workspace-muted: #67747d;
+  --workspace-accent: #315f76;
+  --workspace-accent-soft: #eaf2f6;
+}
+
+html, body {
+  background: var(--workspace-bg);
+  color: var(--workspace-text);
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: block;
+  padding: 0 clamp(14px, 2vw, 30px);
+  border-bottom: 1px solid #d5dce0;
+  background: rgba(255, 255, 255, .97);
+  box-shadow: 0 3px 14px rgb(31 47 57 / 5%);
+  backdrop-filter: blur(14px);
+}
+
+.workspace-topline {
+  width: min(1880px, 100%);
+  min-height: 66px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(205px, 1fr) auto minmax(170px, 1fr);
+  align-items: center;
+  gap: 22px;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand h1 {
+  color: #284e62;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -.035em;
+  white-space: nowrap;
+}
+
+.brand span {
+  color: var(--workspace-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.week-nav {
+  gap: 7px;
+  justify-content: center;
+  padding: 5px;
+  border: 1px solid #dfe5e8;
+  border-radius: 12px;
+  background: #f7f9fa;
+}
+
+.week-nav button,
+.header-button {
+  min-height: 36px;
+  border: 1px solid #d5dfe4;
+  border-radius: 8px;
+  background: #fff;
+  color: #2c3a43;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+
+.week-nav button {
+  min-width: 36px;
+}
+
+.week-nav .week-label {
+  min-width: 168px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.week-nav .today.active,
+.week-nav .today {
+  background: #eaf2f6;
+  border-color: #c9dbe4;
+  color: #28556b;
+}
+
+.week-nav button:hover,
+.header-button:hover {
+  background: #f3f7f9;
+  border-color: #a8bdc8;
+  transform: none;
+}
+
+.topline-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.topline-status .status-dot {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.status-dot.is-success::before { background: #458463; }
+
+.status-dot.is-error::before { background: #bf463e; }
+
+.status-dot.is-neutral::before { background: #87949c; }
+
+.status-dot.is-working::before { background: #be8a2f; }
+
+.status-dot.is-error {
+  color: #a53731;
+}
+
+.status-dot.is-neutral {
+  color: #66747d;
+}
+
+.status-dot.is-working {
+  color: #87601f;
+}
+
+.status-help {
+  color: #7b878e;
+  font-size: 10px;
+}
+
+.header-actions {
+  width: min(1880px, 100%);
+  min-height: 54px;
+  margin: 0 auto;
+  padding: 8px 0 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid #edf0f2;
+}
+
+.action-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.action-group-label {
+  color: #7b878e;
+  margin-right: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+
+.action-group .header-button {
+  padding: 0 11px;
+  white-space: nowrap;
+}
+
+.action-group .subtle-destructive {
+  color: #7d514a;
+  background: #fffdfc;
+  border-color: #eadbd8;
+}
+
+.action-group .subtle-destructive:hover {
+  background: #fff5f3;
+  border-color: #d6b6b0;
+}
+
+.action-group-primary {
+  justify-content: flex-end;
+}
+
+.action-group-primary #printButton {
+  min-width: 112px;
+  padding: 0 17px;
+  border-color: #28566b;
+  background: #28566b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 2px 5px rgb(40 86 107 / 18%);
+}
+
+.action-group-primary #printButton:hover {
+  background: #1f4659;
+  border-color: #1f4659;
+}
+
+.workspace {
+  width: min(1880px, calc(100% - 32px));
+  margin: 16px auto 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 2.05fr) minmax(370px, .95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.preview-panel,
+.settings-panel {
+  min-width: 0;
+  overflow: visible;
+  border: 1px solid #d9e0e3;
+  border-radius: 12px;
+  background: var(--workspace-surface);
+  box-shadow: 0 5px 18px rgb(35 53 63 / 5%);
+}
+
+.preview-panel {
+  padding: 15px;
+}
+
+.preview-panel::before {
+  left: 15px;
+  right: 15px;
+  height: 3px;
+  background: #406e84;
+}
+
+.preview-top {
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 2px 2px 10px;
+  border-bottom: 1px solid #edf0f2;
+}
+
+.preview-top h2 {
+  color: #2b404c;
+  font-size: 14px;
+  font-weight: 850;
+}
+
+.preview-top p {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.preview-tools {
+  gap: 14px;
+}
+
+.preview-zoom-control {
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid #e0e6e9;
+  border-radius: 8px;
+  background: #f8fafb;
+}
+
+.preview-zoom-control input {
+  accent-color: #315f76;
+}
+
+.preview-save-note {
+  white-space: nowrap;
+}
+
+.plan-preview-wrap {
+  border-color: #dbe1e4;
+  border-radius: 8px;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.print-sheet {
+  border-radius: 7px;
+  padding: 16px;
+}
+
+.plan-heading {
+  padding-top: 3px;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow: auto;
+  border: 1px solid #d4dce0;
+  border-radius: 5px;
+  scrollbar-color: #b7c3c9 #eef2f4;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
+}
+
+.weekly-table {
+  min-width: 760px;
+}
+
+.weekly-table th,
+.weekly-table td {
+  border-color: #c7d0d5;
+}
+
+.weekly-table thead th {
+  background: #edf3f6;
+}
+
+.date-head {
+  z-index: 8;
+}
+
+.corner-head,
+.row-label {
+  position: sticky;
+  left: 0;
+  z-index: 9;
+  box-shadow: 1px 0 0 #c7d0d5;
+}
+
+.corner-head {
+  z-index: 10;
+  background: #e9eff2;
+}
+
+.row-label {
+  background: #f0f3f4;
+}
+
+.row-lesson .plan-cell {
+  height: 92px;
+}
+
+.inline-lesson {
+  gap: 3px;
+  padding: 3px;
+}
+
+.inline-edit {
+  border-radius: 5px;
+}
+
+.inline-subject {
+  min-height: 27px;
+  font-size: 11px;
+}
+
+.inline-unit {
+  min-height: 31px;
+  font-size: 12px;
+}
+
+.plan-cell:focus-within {
+  background: #f2f8fb;
+  box-shadow: inset 0 0 0 2px #4c7c93;
+}
+
+.selected-cell {
+  outline: 2px solid #315f76;
+  outline-offset: -2px;
+}
+
+.settings-panel {
+  position: sticky;
+  top: 138px;
+  max-height: calc(100dvh - 154px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #bac6cc #f3f6f7;
+}
+
+.editor-panel {
+  padding: 12px;
+}
+
+.dashboard-hero {
+  border-color: #dce4e8;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.dashboard-tabs {
+  position: sticky;
+  top: -12px;
+  z-index: 15;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 12px -12px 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #e0e6e9;
+  background: rgba(255,255,255,.97);
+  backdrop-filter: blur(10px);
+}
+
+.dashboard-tab {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 5px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: #f2f5f6;
+  color: #596a73;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dashboard-tab:hover {
+  background: #e9f0f3;
+}
+
+.dashboard-tab.active,
+.dashboard-tab[aria-pressed="true"] {
+  background: #2e5c72;
+  border-color: #2e5c72;
+  color: #fff;
+}
+
+#editorPanel[data-active-pane="input"] [data-dashboard-group]:not([data-dashboard-group="input"]),
+#editorPanel[data-active-pane="bulk"] [data-dashboard-group]:not([data-dashboard-group="bulk"]),
+#editorPanel[data-active-pane="hours"] [data-dashboard-group]:not([data-dashboard-group="hours"]),
+#editorPanel[data-active-pane="schedule"] [data-dashboard-group]:not([data-dashboard-group="schedule"]),
+#editorPanel[data-active-pane="settings"] [data-dashboard-group]:not([data-dashboard-group="settings"]) {
+  display: none !important;
+}
+
+.dashboard-section,
+.dashboard-detail,
+.dashboard-settings-card {
+  border-color: #dfe5e8;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.dashboard-section {
+  margin-top: 10px;
+}
+
+.dashboard-section-head {
+  margin-bottom: 10px;
+}
+
+.dashboard-section h3,
+.dashboard-settings-card h3 {
+  color: #2e4958;
+}
+
+.selection-card {
+  border-color: #d9e3e8;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.selection-card.empty-selection {
+  background: #f4f7f8;
+}
+
+.field input,
+.field select,
+.field textarea {
+  border-color: #cbd6dc;
+  border-radius: 7px;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: #507d93;
+  box-shadow: 0 0 0 3px rgb(80 125 147 / 12%);
+}
+
+.secondary-button {
+  background: #eaf2f6;
+  border-color: #cbdde6;
+  color: #2b566b;
+}
+
+.secondary-button:hover {
+  background: #dcebf2;
+  border-color: #a8c4d1;
+}
+
+@media (min-width: 1500px) {
+  .workspace {
+    grid-template-columns: minmax(0, 2.15fr) minmax(390px, .9fr);
+    gap: 18px;
+  }
+
+  .print-sheet {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 1250px) and (min-width: 931px) {
+  .app-header {
+    padding-inline: 14px;
+  }
+
+  .workspace-topline {
+    grid-template-columns: minmax(170px, .7fr) auto minmax(130px, .6fr);
+    gap: 12px;
+  }
+
+  .brand {
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .brand h1 {
+    font-size: 19px;
+  }
+
+  .brand span {
+    font-size: 10px;
+  }
+
+  .week-nav .week-label {
+    min-width: 150px;
+    font-size: 12px;
+  }
+
+  .header-actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .action-group {
+    gap: 4px;
+  }
+
+  .action-group .header-button {
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+
+  .action-group-label {
+    display: none;
+  }
+
+  .workspace {
+    width: calc(100% - 24px);
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, .95fr);
+    gap: 12px;
+  }
+
+  .preview-panel {
+    padding: 11px;
+  }
+
+  .print-sheet {
+    padding: 10px;
+  }
+
+  .weekly-table {
+    min-width: 700px;
+  }
+
+  .row-lesson .plan-cell {
+    height: 84px;
+  }
+
+  .settings-panel {
+    top: 134px;
+    max-height: calc(100dvh - 148px);
+  }
+
+  .editor-panel {
+    padding: 10px;
+  }
+
+  .dashboard-tabs {
+    top: -10px;
+    margin: 10px -10px 10px;
+    padding: 8px 10px;
+  }
+
+  .dashboard-tab {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 930px) {
+  .app-header {
+    position: relative;
+    padding: 0 14px;
+  }
+
+  .workspace-topline {
+    grid-template-columns: 1fr auto;
+    min-height: auto;
+    padding: 12px 0;
+    gap: 10px;
+  }
+
+  .brand {
+    grid-column: 1;
+    grid-row: 1;
+    flex-wrap: wrap;
+    gap: 4px 9px;
+  }
+
+  .week-nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+  }
+
+  .topline-status {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .status-help {
+    display: none;
+  }
+
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 8px 0 10px;
+    gap: 8px;
+  }
+
+  .action-group {
+    flex: 1 1 100%;
+  }
+
+  .action-group-label {
+    min-width: 68px;
+  }
+
+  .workspace {
+    width: calc(100% - 20px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 10px;
+  }
+
+  .settings-panel {
+    position: relative;
+    top: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .dashboard-tabs {
+    top: 0;
+  }
+
+  .weekly-table {
+    min-width: 700px;
+  }
+}
+
+@media (max-width: 620px) {
+  .brand span {
+    display: none;
+  }
+
+  .header-actions {
+    justify-content: start;
+  }
+
+  .action-group {
+    gap: 5px;
+  }
+
+  .action-group-label {
+    display: none;
+  }
+
+  .action-group .header-button {
+    min-height: 40px;
+    flex: 1 1 auto;
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+
+  .action-group-primary {
+    width: 100%;
+  }
+
+  .action-group-primary #printButton {
+    width: 100%;
+  }
+
+  .preview-panel {
+    padding: 9px;
+  }
+
+  .preview-top {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .print-sheet {
+    padding: 8px;
+  }
+
+  .dashboard-tabs {
+    gap: 3px;
+  }
+
+  .dashboard-tab {
+    padding-inline: 2px;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-nav button,
+  .header-button {
+    transition: none;
+  }
+}
+
+/* Shared read-only view keeps its compact brand and the print action only. */
+body.share-view .app-header {
+  display: block;
+}
+
+body.share-view .workspace-topline {
+  display: flex;
+  justify-content: space-between;
+  min-height: 58px;
+}
+
+body.share-view .week-nav {
+  border: 0;
+  background: transparent;
+}
+
+body.share-view .header-actions {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 0;
+  padding: 0 0 8px;
+  border-top: 0;
+}
+
+body.share-view .action-group-primary {
+  display: flex;
+  justify-content: flex-end;
+}
+
+body.share-view .action-group-primary #printButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ===== 第3・4段階: 初回案内・空の週・設定タブ・差分確認・共有確認 ===== */
+.setup-guide {
+  background: #fff7e8;
+  border: 1px solid #f0dcb4;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.setup-guide-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.setup-guide h2 {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+}
+
+.setup-guide p {
+  margin: 8px 0 12px;
+  color: #5b5344;
+  line-height: 1.6;
+}
+
+.setup-guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.setup-guide-step {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid #e8dcc2;
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  min-height: 56px;
+}
+
+.setup-guide-step span {
+  grid-row: 1 / span 2;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #f2b544;
+  color: #ffffff;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.setup-guide-step strong {
+  font-size: 1rem;
+}
+
+.setup-guide-step small {
+  color: #6b6353;
+}
+
+.setup-guide-step:hover {
+  border-color: #e3c98d;
+}
+
+.empty-week-guide {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #eef6ff;
+  border: 1px solid #cfe3f7;
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.empty-week-guide strong {
+  display: block;
+  font-size: 1rem;
+}
+
+.empty-week-guide span {
+  color: #4c5a6a;
+  font-size: 0.92rem;
+}
+
+.empty-week-guide-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.empty-week-guide-actions button {
+  min-height: 44px;
+}
+
+/* 設定画面のセクション分割 */
+.settings-group-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+  position: sticky;
+  top: 0;
+  background: inherit;
+  padding: 6px 0;
+  z-index: 2;
+}
+
+.settings-group-tab {
+  border: 1px solid #d8dee8;
+  background: #ffffff;
+  border-radius: 999px;
+  padding: 9px 20px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.settings-group-tab.active {
+  background: #2f6fed;
+  border-color: #2f6fed;
+  color: #ffffff;
+}
+
+#settingsContent[data-active-settings-group="basic"] [data-settings-group]:not([data-settings-group="basic"]),
+#settingsContent[data-active-settings-group="display"] [data-settings-group]:not([data-settings-group="display"]),
+#settingsContent[data-active-settings-group="hours"] [data-settings-group]:not([data-settings-group="hours"]),
+#settingsContent[data-active-settings-group="print"] [data-settings-group]:not([data-settings-group="print"]) {
+  display: none;
+}
+
+/* 年間予定由来の行事は接頭辞ではなく小さな印で示す */
+.annual-derived-mark {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #8a6d1f;
+  background: #fdf0cd;
+  border-radius: 999px;
+  padding: 0 6px;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+
+/* バックアップ状況 */
+.backup-status {
+  background: #f2f7f2;
+  border: 1px solid #d5e5d5;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.backup-status.backup-due {
+  background: #fff7e8;
+  border-color: #f0dcb4;
+}
+
+.backup-reminder {
+  display: block;
+  color: #7a5b12;
+  margin-top: 3px;
+}
+
+.dashboard-settings-actions {
+  margin-top: 10px;
+}
+
+/* AI仮入力の差分一覧 */
+.ai-diff-dialog {
+  max-width: 760px;
+}
+
+.ai-diff-body {
+  max-height: min(58vh, 560px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.ai-diff-summary {
+  margin: 0 0 6px;
+  line-height: 1.7;
+}
+
+.ai-diff-note {
+  margin: 0 0 8px;
+  color: #7a5b12;
+}
+
+.ai-diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.ai-diff-item {
+  display: grid;
+  grid-template-columns: 172px 1fr 24px 1fr;
+  gap: 8px;
+  align-items: start;
+  background: #f7faf7;
+  border: 1px solid #dde8dd;
+  border-radius: 12px;
+  padding: 9px 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.ai-diff-item.is-overwrite {
+  background: #fff8ec;
+  border-color: #f0dcb4;
+}
+
+.ai-diff-label {
+  font-weight: 800;
+}
+
+.ai-diff-label small {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.72rem;
+  color: #8a5a00;
+  background: #ffe9bd;
+  border-radius: 999px;
+  padding: 1px 7px;
+  vertical-align: 2px;
+}
+
+.ai-diff-before {
+  color: #6b7280;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.ai-diff-after {
+  font-weight: 700;
+}
+
+.ai-diff-arrow {
+  text-align: center;
+  color: #9aa3b2;
+}
+
+/* 前の週からコピー */
+.copy-week-dialog {
+  max-width: 640px;
+}
+
+.copy-week-body {
+  display: grid;
+  gap: 12px;
+}
+
+.copy-week-source {
+  display: grid;
+  gap: 6px;
+}
+
+.copy-week-source select {
+  font-size: 1rem;
+  padding: 10px 12px;
+}
+
+.copy-week-target {
+  margin: 0;
+  color: #46536a;
+  line-height: 1.6;
+}
+
+.copy-week-categories {
+  display: grid;
+  gap: 8px;
+}
+
+.copy-week-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #f7faf7;
+  border: 1px solid #dde8dd;
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+
+.copy-week-check input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+
+.copy-week-check span {
+  font-weight: 700;
+}
+
+.copy-week-check small {
+  margin-left: auto;
+  color: #6b7280;
+  text-align: right;
+}
+
+.copy-week-overwrite {
+  background: #fff8ec;
+  border-color: #f0dcb4;
+}
+
+.copy-week-summary {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.copy-week-empty {
+  margin: 0;
+  line-height: 1.7;
+}
+
+/* 共有前確認 */
+.share-info {
+  background: #f6f9ff;
+  border: 1px solid #d7e4f7;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 0;
+  line-height: 1.65;
+}
+
+.share-info-title {
+  margin: 0 0 6px;
+  font-weight: 800;
+}
+
+.share-info-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.share-info-list li {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 10px;
+}
+
+.share-readonly,
+.share-length {
+  margin: 6px 0 0;
+  color: #46536a;
+}
+
+.share-warning {
+  margin: 6px 0 0;
+  color: #8a5a00;
+  font-weight: 700;
+}
+
+.share-url-field {
+  display: grid;
+  gap: 6px;
+}
+
+/* 狭い画面: 日付入力欄のはみ出し防止と表の横スクロール */
+.field input,
+.field select,
+.field textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.form-grid,
+.annual-form-grid,
+.term-settings-grid,
+.initial-hours-grid,
+.annual-hours-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+
+.settings-dialog,
+.ai-diff-dialog {
+  max-width: min(880px, calc(100vw - 24px));
+  box-sizing: border-box;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 900px) {
+  .weekly-table {
+    min-width: 680px;
+  }
+  .ai-diff-item {
+    grid-template-columns: 1fr;
+  }
+  .ai-diff-arrow {
+    display: none;
+  }
+  .empty-week-guide {
+    align-items: stretch;
+  }
+  .empty-week-guide-actions button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1280px) {
+  /* タブレット横: プレビューと編集パネルが窮屈になりすぎない配分 */
+  .workspace {
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  }
+}
+
+/* ===== 入力画面と印刷プレビューの分離（2026-12-25） =====
+   入力画面は飾りをなくして詰め、印刷プレビューは印刷の見た目をそのまま出す。
+   画面用の指定は @media screen に閉じるので、印刷の見た目は今のまま。 */
+
+.view-mode-toggle {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #d8dfe3;
+  border-radius: 9px;
+  background: #f2f5f6;
+}
+
+.view-mode-button {
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #596a73;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.view-mode-button.active {
+  background: #2e5c72;
+  border-color: #2e5c72;
+  color: #fff;
+}
+
+/* 教科スタンプ */
+.subject-stamp-bar {
+  display: grid;
+  grid-template-columns: auto repeat(17, minmax(0, 1fr));
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+
+.subject-stamp-label {
+  color: #67747d;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.subject-stamp {
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 1px;
+  border: 1px solid color-mix(in srgb, var(--subject-color, #aeb6bb), #ffffff 55%);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--subject-color, #aeb6bb), #ffffff 90%);
+  color: color-mix(in srgb, var(--subject-color, #66727e), #000000 35%);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.subject-stamp:hover {
+  border-color: var(--subject-color, #315f76);
+}
+
+.subject-stamp.active {
+  background: var(--subject-color, #315f76);
+  border-color: var(--subject-color, #315f76);
+  color: #fff;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 55%);
+}
+
+@media (max-width: 1100px) {
+  .subject-stamp-bar {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .subject-stamp {
+    padding-inline: 7px;
+  }
+}
+
+/* 右パネルの折りたたみ（初回案内・今週の確認） */
+.setup-guide-summary,
+.dashboard-hero-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 850;
+  color: #2e4958;
+  cursor: pointer;
+  list-style: none;
+}
+
+.setup-guide-summary::-webkit-details-marker,
+.dashboard-hero-summary::-webkit-details-marker {
+  display: none;
+}
+
+.setup-guide-summary::after,
+.dashboard-hero-summary::after {
+  content: "▸";
+  color: #8a97a0;
+  font-size: 12px;
+}
+
+details.setup-guide[open] > .setup-guide-summary::after,
+details.dashboard-hero[open] > .dashboard-hero-summary::after {
+  content: "▾";
+}
+
+details.setup-guide {
+  padding: 6px 14px;
+  margin-bottom: 8px;
+}
+
+details.setup-guide[open] {
+  padding-bottom: 14px;
+}
+
+.setup-guide-body {
+  margin-top: 8px;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+details.dashboard-hero {
+  padding: 6px 14px;
+}
+
+details.dashboard-hero[open] {
+  padding-bottom: 11px;
+}
+
+.dashboard-hero-summary .dashboard-status {
+  margin-left: auto;
+}
+
+.lesson-move-tool > summary {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #2e4958;
+  cursor: pointer;
+}
+
+@media screen {
+  /* 表示倍率は印刷プレビューだけ。入力画面は等倍で詰める。 */
+  body[data-view-mode="input"]:not(.share-view) .preview-zoom-control {
+    display: none;
+  }
+  body[data-view-mode="input"]:not(.share-view) #planPreview {
+    zoom: 1 !important;
+  }
+  body[data-view-mode="print"] .subject-stamp-bar {
+    display: none;
+  }
+  body.share-view .view-mode-toggle,
+  body.share-view .subject-stamp-bar {
+    display: none !important;
+  }
+
+  /* 入力画面：飾りをなくす */
+  body[data-view-mode="input"]:not(.share-view) .print-sheet {
+    background: #ffffff;
+    padding: 8px;
+    border-radius: 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-decoration,
+  body[data-view-mode="input"]:not(.share-view) .plan-kicker,
+  body[data-view-mode="input"]:not(.share-view) .teacher-name,
+  body[data-view-mode="input"]:not(.share-view) .notice-board::before,
+  body[data-view-mode="input"]:not(.share-view) .notice-board-action,
+  body[data-view-mode="input"]:not(.share-view) .notice-board-head .eyebrow {
+    display: none !important;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    padding: 0 2px 6px;
+    align-items: baseline;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading-main {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading h1 {
+    font-size: 17px;
+    text-align: left;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-date-range {
+    margin-top: 0;
+    font-size: 11px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    border-radius: 9px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    min-height: 30px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .notice-footer {
+    min-height: 0;
+    margin-top: 8px;
+    padding: 8px 12px 10px;
+    border-radius: 8px;
+    background: #ffffff;
+    box-shadow: none;
+  }
+  body[data-view-mode="input"]:not(.share-view) .notice-board-head {
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .notice-board-head h2 {
+    font-size: 14px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-notice {
+    min-height: 56px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  body[data-view-mode="input"]:not(.share-view) .holiday-band {
+    min-height: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .holiday-band-label {
+    font-size: 22px;
+  }
+
+  /* 印刷プレビュー：印刷の見た目をそのまま出す（入力欄は出さない） */
+  body[data-view-mode="print"]:not(.share-view) .empty-week-guide,
+  body[data-view-mode="print"]:not(.share-view) .inline-lesson,
+  body[data-view-mode="print"]:not(.share-view) .inline-edit,
+  body[data-view-mode="print"]:not(.share-view) .annual-derived,
+  body[data-view-mode="print"]:not(.share-view) .absence-reason,
+  body[data-view-mode="print"]:not(.share-view) .transfer-badge,
+  body[data-view-mode="print"]:not(.share-view) .notice-board-action {
+    display: none !important;
+  }
+  body[data-view-mode="print"]:not(.share-view) .absence-cell .inline-edit.absence-status-select {
+    display: none !important;
+  }
+  body[data-view-mode="print"]:not(.share-view) .print-lesson {
+    display: flex !important;
+  }
+  body[data-view-mode="print"]:not(.share-view) .print-text,
+  body[data-view-mode="print"]:not(.share-view) .print-time {
+    display: block !important;
+  }
+  body[data-view-mode="print"]:not(.share-view) .notice-footer .inline-notice {
+    display: none !important;
+  }
+  body[data-view-mode="print"]:not(.share-view) .notice-footer .notice-footer-body {
+    display: block !important;
+  }
+}
+
+/* 1366×768 のような低い画面：月〜金の1〜6時間目が全部見える高さに詰める */
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  .workspace-topline {
+    min-height: 48px;
+  }
+  .header-actions {
+    min-height: 42px;
+    padding: 4px 0 6px;
+  }
+  .week-nav button,
+  .header-button {
+    min-height: 30px;
+  }
+  .workspace {
+    margin-top: 8px;
+  }
+  .preview-panel {
+    padding: 10px;
+  }
+  .settings-panel {
+    top: 102px;
+    max-height: calc(100dvh - 112px);
+  }
+  body[data-view-mode="input"]:not(.share-view) .weekly-table {
+    min-width: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .date-head {
+    height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .date-number {
+    font-size: 15px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .corner-head,
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    width: 44px;
+    padding: 2px !important;
+    font-size: 11px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-row {
+    min-height: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-event .plan-cell {
+    height: 30px;
+    min-height: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .plan-cell {
+    height: 26px;
+    min-height: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-lesson .plan-cell {
+    height: 60px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-items .plan-cell {
+    height: 40px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-time .plan-cell {
+    height: 32px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    min-height: 24px;
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    padding: 2px 5px;
+    font-size: 12px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-text {
+    min-height: 24px;
+    height: 100%;
+    padding: 2px 5px;
+    font-size: 12px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-time {
+    min-height: 28px;
+    font-size: 14px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .annual-derived {
+    font-size: 11px;
+    line-height: 1.25;
+    padding: 1px 5px;
+  }
+  /* 右パネル：入力欄が最初から見えるよう、タブと詳細も詰める */
+  .editor-panel {
+    padding: 10px;
+  }
+  .dashboard-tabs {
+    margin: 8px -10px 8px;
+    padding: 6px 10px;
+  }
+  .dashboard-tab {
+    min-height: 32px;
+  }
+  .subject-quick {
+    min-height: 28px;
+  }
+  .subject-quick-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+}
+
+@media screen {
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    display: block;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading-main {
+    flex-wrap: nowrap;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading h1,
+  body[data-view-mode="input"]:not(.share-view) .plan-date-range {
+    white-space: nowrap;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions {
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    padding-inline: 12px;
+    white-space: nowrap;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    height: 100%;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    height: 24px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    height: 26px;
+    min-height: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .absence-status-select {
+    height: 24px;
+    min-height: 0;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding: 0;
+    gap: 0;
+  }
+  .view-mode-button {
+    min-height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    padding-bottom: 4px;
+    margin-bottom: 5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 4px 10px;
+    margin-bottom: 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    min-height: 28px;
+  }
+  .subject-stamp-bar {
+    margin-bottom: 6px;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  .workspace-topline { min-height: 44px; }
+  .header-actions { min-height: 38px; padding: 3px 0 5px; }
+  .week-nav button, .header-button { min-height: 28px; }
+  .workspace { margin-top: 6px; }
+  .preview-panel { padding: 8px 10px; }
+  body[data-view-mode="input"]:not(.share-view) .print-sheet { padding: 6px 8px; }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading { padding-bottom: 4px; }
+  body[data-view-mode="input"]:not(.share-view) .row-event .plan-cell { height: 28px; }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .plan-cell { height: 24px; }
+  body[data-view-mode="input"]:not(.share-view) .inline-text { min-height: 22px; }
+  details.setup-guide, details.dashboard-hero { padding-top: 4px; padding-bottom: 4px; }
+  .setup-guide-summary, .dashboard-hero-summary { min-height: 30px; }
+  .dashboard-tabs { padding-top: 5px; padding-bottom: 5px; }
+  .dashboard-tab { min-height: 28px; }
+}
+
+@media screen {
+  body[data-view-mode="input"]:not(.share-view) .weekly-table th,
+  body[data-view-mode="input"]:not(.share-view) .weekly-table td {
+    border-color: #c7d0d5;
+  }
+  body[data-view-mode="input"]:not(.share-view) .corner-head,
+  body[data-view-mode="input"]:not(.share-view) .date-head,
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    background: #f0f3f4;
+  }
+  body[data-view-mode="input"]:not(.share-view) .table-wrap {
+    border-color: #d4dce0;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  .settings-panel { top: 90px; max-height: calc(100dvh - 98px); }
+}
+
+/* ===== 入力画面の余白を戻す（2026-12-25） =====
+   1366×768で1〜6時間目が見える条件は保ちつつ、帯の濃さと詰め込みを緩める。
+   お知らせは表と離れた別枠にする。すべて画面用で、印刷の見た目は変えない。 */
+@media screen {
+  body[data-view-mode="input"]:not(.share-view) .preview-panel {
+    padding: 14px 16px 16px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp-bar {
+    gap: 5px;
+    margin-bottom: 12px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp {
+    min-height: 32px;
+    border-radius: 999px;
+    font-size: 12px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 8px 12px;
+    margin-bottom: 12px;
+  }
+  /* 表とお知らせを別々の枠として見せる */
+  body[data-view-mode="input"]:not(.share-view) .print-sheet {
+    background: transparent;
+    padding: 0;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    padding: 2px 4px 10px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .table-wrap {
+    background: #ffffff;
+    border: 1px solid #d7e0e4;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgb(35 53 63 / 5%);
+  }
+  body[data-view-mode="input"]:not(.share-view) .weekly-table th,
+  body[data-view-mode="input"]:not(.share-view) .weekly-table td {
+    border-color: #dde5e8;
+  }
+  body[data-view-mode="input"]:not(.share-view) .corner-head,
+  body[data-view-mode="input"]:not(.share-view) .date-head,
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    background: #f4f7f8;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    padding: 4px;
+    line-height: 1.3;
+  }
+  /* コマの中：教科は帯ではなく、余白のあるピルにする */
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding: 6px 7px;
+    gap: 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 1px solid color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 45%);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 88%);
+    color: color-mix(in srgb, var(--subject-color, #66727e), #000000 30%);
+    font-size: 12.5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject:hover,
+  body[data-view-mode="input"]:not(.share-view) .inline-subject:focus {
+    border-color: var(--subject-color, #315f76);
+    background: color-mix(in srgb, var(--subject-color, #b8c0c5), #ffffff 78%);
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    padding: 4px 7px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit::placeholder,
+  body[data-view-mode="input"]:not(.share-view) .inline-text::placeholder {
+    color: #aeb8be;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-text {
+    padding: 5px 8px;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  /* お知らせは別枠：表から離し、入力欄にも高さを持たせる */
+  body[data-view-mode="input"]:not(.share-view) .notice-footer {
+    margin-top: 18px;
+    padding: 16px 18px 18px;
+    border: 1.5px solid #dcc6b2;
+    border-radius: 14px;
+    background: #fffaf1;
+    box-shadow: 0 2px 8px rgb(88 64 40 / 6%);
+  }
+  body[data-view-mode="input"]:not(.share-view) .notice-board-head {
+    margin-bottom: 12px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid #ead8cb;
+  }
+  body[data-view-mode="input"]:not(.share-view) .notice-board-head h2 {
+    font-size: 16px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .notice-board-action {
+    display: inline;
+    font-size: 11px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-notice {
+    min-height: 108px;
+    padding: 12px 14px;
+    border-color: #e0cfbc;
+    border-radius: 10px;
+    background: #ffffff;
+    font-size: 14px;
+    line-height: 1.65;
+  }
+}
+
+/* 低い画面（1366×768）：6時間目まで見える範囲で緩める。
+   空週の案内が出ている間は少しだけ詰め、入力が始まった週はさらに緩める。 */
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .workspace-topline {
+    min-height: 42px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .header-actions {
+    min-height: 36px;
+    padding: 2px 0 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .workspace {
+    margin-top: 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel {
+    padding: 10px 12px 12px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    margin-bottom: 7px;
+    padding-bottom: 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp-bar {
+    gap: 4px;
+    margin-bottom: 9px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp {
+    min-height: 30px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 5px 10px;
+    margin-bottom: 9px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    min-height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    padding: 0 2px 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .date-head {
+    height: 29px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-event .plan-cell {
+    height: 29px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .plan-cell {
+    height: 25px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-lesson .plan-cell {
+    height: 65px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding: 5px 6px;
+    gap: 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    height: 26px;
+    min-height: 26px;
+    padding: 3px 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    height: auto;
+    min-height: 0;
+    padding: 3px 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-items .plan-cell {
+    height: 42px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-time .plan-cell {
+    height: 34px;
+  }
+  /* 入力が始まった週（空週の案内なし）は、コマをさらに緩める */
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-lesson .plan-cell {
+    height: 70px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-lesson {
+    padding: 6px 7px;
+    gap: 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-subject {
+    height: 28px;
+    min-height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-event .plan-cell {
+    height: 31px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-lunch2 .plan-cell {
+    height: 27px;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    margin-bottom: 6px;
+    padding-bottom: 5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp-bar {
+    margin-bottom: 8px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 4px 10px;
+    margin-bottom: 8px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    min-height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    padding-bottom: 5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .date-head {
+    height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-event .plan-cell {
+    height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .plan-cell {
+    height: 24px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding: 4px 6px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    height: 25px;
+    min-height: 25px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    height: 21px;
+    padding: 1px 6px;
+    line-height: 1.25;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-text {
+    height: 100%;
+    min-height: 0;
+    padding: 3px 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-lesson {
+    padding: 5px 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-subject {
+    height: 27px;
+    min-height: 27px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-unit {
+    height: 24px;
+  }
+}
+
+@media screen {
+  body[data-view-mode="input"]:not(.share-view) .inline-notice {
+    height: 112px;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp-bar {
+    margin-bottom: 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    margin-bottom: 7px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    padding: 3px 10px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    padding-bottom: 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-text {
+    box-sizing: border-box;
+    padding: 2px 7px;
+    line-height: 1.3;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-event .inline-text {
+    height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .inline-text,
+  body[data-view-mode="input"]:not(.share-view) .row-break .inline-text,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .inline-text,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .inline-text {
+    height: 22px;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .header-actions {
+    min-height: 33px;
+    padding: 1px 0 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .view-mode-toggle {
+    padding: 2px !important;
+  }
+  body[data-view-mode="input"]:not(.share-view) .view-mode-button {
+    min-height: 26px;
+    padding: 3px 12px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 3px 10px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .corner-head,
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    width: 54px;
+    padding: 2px !important;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .row-label {
+    line-height: 1.15;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-lesson .plan-cell {
+    height: 63px;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    height: 20px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-lesson {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-unit {
+    height: 24px;
+  }
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-lesson .plan-cell {
+    height: 67px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-lesson {
+    padding: 4px 7px;
+    gap: 3px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-subject {
+    height: 26px;
+    min-height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-unit {
+    height: 23px;
+  }
+}
+
+/* 右パネルの単元・学習内容プルダウン＋自由入力 */
+.dashboard-detail .side-lesson-field {
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+
+.dashboard-detail .side-lesson-field select,
+.dashboard-detail .side-lesson-field input,
+.dashboard-detail .side-lesson-field textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.dashboard-detail .side-lesson-field select {
+  padding: 7px 9px;
+  font-size: 12px;
+}
+
+.dashboard-detail .side-lesson-field input,
+.dashboard-detail .side-lesson-field textarea {
+  margin-top: 6px;
+}
+
+.dashboard-detail .right-detail-field textarea {
+  min-height: 46px;
+}
+
+.dashboard-detail .side-select-note {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.dashboard-detail .subject-quick-grid {
+  margin-top: 8px;
+}
+
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  .dashboard-detail .right-detail-field {
+    margin-top: 7px;
+    margin-bottom: 7px;
+  }
+  .dashboard-detail .side-lesson-field select {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .dashboard-detail .right-detail-field textarea {
+    min-height: 40px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+}
+
+/* 低い画面（1366×768）の高さ予算（2026-12-26）。
+   READMEの「月〜金の1〜6時間目が見える」を守るための最終調整。
+   空週（案内あり）: 表の上まで約243px＋行の合計494px＝6校時下端約737〜755px。
+   入力済み週（案内なし・学習内容あり）: 表の上まで約208px＋行の合計524px。
+   どちらも768px以内に収まる。印刷と印刷プレビューのマスの広さは変えない。
+   この予算は回帰テスト（layout budget）でCSSの値から検算する。 */
+@media screen and (max-height: 850px) and (min-width: 931px) {
+  body[data-view-mode="input"]:not(.share-view) .action-group-label {
+    display: none;
+  }
+  body[data-view-mode="input"]:not(.share-view) .header-actions {
+    /* 操作群は4つあるので、3列グリッドだと2行に折り返して高さを食う。
+       低い画面では1行に並べる（1366px幅なら収まる）。 */
+    grid-template-columns: auto auto auto auto;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 34px;
+    padding: 2px 0 4px;
+    align-items: center;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-top {
+    margin-bottom: 5px;
+    padding-bottom: 4px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp-bar {
+    margin-bottom: 5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .subject-stamp {
+    min-height: 28px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide {
+    padding: 2px 10px;
+    margin-bottom: 5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .empty-week-guide-actions button {
+    min-height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .plan-heading {
+    padding-bottom: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .date-head {
+    height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-event .plan-cell {
+    height: 26px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-morning .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-break .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch1 .plan-cell,
+  body[data-view-mode="input"]:not(.share-view) .row-lunch2 .plan-cell {
+    height: 22px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .row-lesson .plan-cell {
+    height: 59px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .row-lesson .plan-cell {
+    height: 64px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson {
+    padding: 3px 6px;
+    gap: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-subject {
+    height: 22px;
+    min-height: 22px;
+    padding: 2px 7px;
+    font-size: 11.5px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-unit {
+    height: 18px;
+    min-height: 0;
+    padding: 0 6px;
+    font-size: 11.5px;
+    line-height: 1.2;
+  }
+  body[data-view-mode="input"]:not(.share-view) .inline-lesson-meta {
+    min-height: 12px;
+    padding: 0 5px 1px;
+    font-size: 9.5px;
+    line-height: 1.2;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-lesson {
+    padding: 3px 7px;
+    gap: 2px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-subject {
+    height: 22px;
+    min-height: 22px;
+  }
+  body[data-view-mode="input"]:not(.share-view) .preview-panel:not(:has(.empty-week-guide)) .inline-unit {
+    height: 18px;
+  }
+}

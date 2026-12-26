@@ -6,6 +6,18 @@ const test = require("node:test");
 
 const root = path.resolve(__dirname, "..");
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
+// CSSは画面用（base/workspace）と印刷用（print）に分かれている。
+// 旧styles.css相当は base+print、旧workspace.css相当は workspace+print。
+const readBaseCss = () => read("css/base.css") + "\n" + read("css/print.css");
+const readWorkspaceCss = () => read("css/workspace.css") + "\n" + read("css/print.css");
+// JSは機能ごとに分かれている。index.htmlの読み込み順どおりに読む。
+const scriptOrder = () => [...read("index.html").matchAll(/<script src="(js\/[^"]+)"><\/script>/g)].map((m) => m[1]);
+const readScripts = (prefix) => scriptOrder().filter((src) => src.startsWith(prefix)).map(read).join("\n");
+const loadScripts = (context, prefix) => {
+  for (const src of scriptOrder().filter((name) => name.startsWith(prefix))) {
+    vm.runInContext(read(src), context, { filename: src });
+  }
+};
 
 function makeContext() {
   const values = new Map();
@@ -63,7 +75,7 @@ function makeContext() {
   context.window = context;
   context.location = { href: "https://example.test/", hash: "" };
   vm.createContext(context);
-  vm.runInContext(read("js/data.js"), context, { filename: "js/data.js" });
+  loadScripts(context, "js/data/");
   return context;
 }
 
@@ -162,7 +174,7 @@ test("shared URL opens read-only without overwriting local storage", () => {
 
 
 test("print CSS allows page flow, repeats table headings, and avoids clipping the sheet", () => {
-  const css = read("styles.css");
+  const css = readBaseCss();
   assert.match(css, /\.print-sheet\s*\{[^}]*max-height:\s*none\s*!important/s);
   assert.match(css, /\.print-sheet\s*\{[^}]*break-inside:\s*auto\s*!important/s);
   assert.match(css, /\.weekly-table thead\s*\{\s*display:\s*table-header-group/s);
@@ -391,7 +403,7 @@ test("annual standard hours normalize safely and compare with saved year-to-date
 
 test("annual holiday importer is available and keeps manual annual planning support", () => {
   const render = read("js/render.js");
-  const editor = read("js/editor.js");
+  const editor = readScripts("js/editor/");
   assert.ok(render.includes("annualImportHolidays"));
   assert.ok(render.includes("祝日を自動登録"));
   assert.ok(editor.includes("importNationalHolidaysToState"));
@@ -406,7 +418,7 @@ test("annual CSV import validates all rows and skips exact duplicates without ov
   context.alert = (message) => alerts.push(String(message));
   vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
   vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   const state = context.WEEKLY_STATE.state;
   state.calendar.annual.push(context.WEEKLY_PLAN.createAnnualEntry({
     startDate: "2026-04-06", endDate: "2026-04-06", kind: "event", name: "始業式"
@@ -432,7 +444,7 @@ test("annual CSV import validates all rows and skips exact duplicates without ov
 
 test("annual CSV parser supports Japanese headers and quoted commas", () => {
   const context = makeContext();
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   const parsed = context.WEEKLY_EDITOR.parseAnnualCSV(
     "開始日,終了日,種類,名称\n2026-05-01,,行事,\"遠足, 校外学習\"\n"
   );
@@ -444,7 +456,7 @@ test("annual CSV parser supports Japanese headers and quoted commas", () => {
 
 test("annual CSV export round-trips Japanese names, commas, and quotes", () => {
   const context = makeContext();
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   const entries = [
     { startDate: "2026-04-07", endDate: "2026-04-07", kind: "event", name: '入学式, "歓迎"' },
     { startDate: "2026-04-29", endDate: "2026-04-29", kind: "holiday", name: "昭和の日" }
@@ -487,11 +499,12 @@ test("desktop/tablet workbench renders focused panels and preserves selected tab
 
 test("desktop-first workspace keeps core control IDs and loads its layout layer last", () => {
   const html = read("index.html");
-  const styles = read("workspace.css");
-  const editor = read("js/editor.js");
+  const styles = readWorkspaceCss();
+  const editor = readScripts("js/editor/");
   const app = read("js/app.js");
 
-  assert.ok(html.indexOf('href="styles.css"') < html.indexOf('href="workspace.css"'));
+  assert.ok(html.indexOf('href="css/base.css"') < html.indexOf('href="css/workspace.css"'));
+  assert.ok(html.indexOf('href="css/workspace.css"') < html.indexOf('href="css/print.css"'));
   for (const id of ["prevWeek", "nextWeek", "todayButton", "annualButton", "timetableButton",
     "openSettingsHeader", "newWeekButton", "shareButton", "printButton", "shareInfo", "aiDiffModal"]) {
     assert.match(html, new RegExp('id="' + id + '"'), "missing existing control " + id);
@@ -556,7 +569,7 @@ test("Enter navigation advances cells while preserving IME conversion behavior",
   planState.meta.weekStart = "2026-10-12";
   context.WEEKLY_STATE = { state: planState, queueSave() {} };
   context.WEEKLY_RENDER = { renderSidebar() {}, renderPreview() {}, renderSummary() {}, updatePrintLessonView() {} };
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   context.WEEKLY_EDITOR.bindEditorEvents();
 
   let prevented = false;
@@ -608,7 +621,7 @@ test("choosing a subject preserves the grid DOM while absence still rerenders th
   const context = makeContext();
   vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
   vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   context.CSS = { escape: (value) => value };
 
   let previewRenders = 0;
@@ -697,7 +710,7 @@ test("side-panel subject choice preserves the grid and focuses the unit editor",
   const context = makeContext();
   vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
   vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   context.CSS = { escape: (value) => value };
 
   let previewRenders = 0;
@@ -762,7 +775,7 @@ test("bulk unit update replaces every matching subject in the current week only"
   const context = makeContext();
   vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
   vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   const plan = context.WEEKLY_PLAN;
   const state = plan.normalizeState({
     version: 7,
@@ -1265,7 +1278,7 @@ test("closure annual entries behave like holidays and round-trip through CSV", (
   assert.equal(plan.countLessonsInWeek(state)["算数"], undefined, "休業日は数えない");
   assert.match(plan.getAnnualEventTextForDate(state, "2026-12-24"), /冬休み（休業）/);
 
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   const csv = context.WEEKLY_EDITOR.serializeAnnualCSV(state.calendar.annual);
   assert.match(csv, /休業/);
   const parsed = context.WEEKLY_EDITOR.parseAnnualCSV(csv);
@@ -1365,7 +1378,7 @@ function makeAnnualUnitsEditorContext(state, confirmAnswers) {
     context.__confirmCalls += 1;
     return context.__confirmAnswers.length ? context.__confirmAnswers.shift() : true;
   };
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   return context;
 }
 
@@ -1879,8 +1892,8 @@ test("share confirmation, settings sections and print safeguards are wired", () 
   const html = read("index.html");
   const share = read("js/share.js");
   const render = read("js/render.js");
-  const editor = read("js/editor.js");
-  const styles = read("workspace.css");
+  const editor = readScripts("js/editor/");
+  const styles = readWorkspaceCss();
   assert.match(html, /id="shareInfo"/);
   assert.match(html, /id="aiDiffApply"/);
   assert.match(share, /openShareConfirm/);
@@ -2047,8 +2060,8 @@ test("auto backups keep the latest five, restore, and abort when saving fails", 
   // 破壊的操作の直前に控えを取る配線
   assert.match(read("js/file.js"), /ensureAutoBackup\("JSON読み込みの前"\)/);
   assert.match(read("js/app.js"), /ensureAutoBackup\("週を空にする前"\)/);
-  assert.match(read("js/editor.js"), /ensureAutoBackup\("年度更新の前"\)/);
-  assert.match(read("js/editor.js"), /ensureAutoBackup\("行「" \+ label \+ "」の削除の前"\)/);
+  assert.match(readScripts("js/editor/"), /ensureAutoBackup\("年度更新の前"\)/);
+  assert.match(readScripts("js/editor/"), /ensureAutoBackup\("行「" \+ label \+ "」の削除の前"\)/);
   assert.match(read("js/render.js"), /data-auto-backup-restore/);
   assert.match(read("js/render.js"), /直近5件/);
 });
@@ -2184,7 +2197,7 @@ test("make next week previews timetable, annual unit candidates and events witho
   assert.equal(plan.getCell(state, "2026-12-29", "p1").unit, "自分で入れた単元", "単元名は上書きしない");
 
   // 画面の配線（順番に確認する）
-  const editor = read("js/editor.js");
+  const editor = readScripts("js/editor/");
   assert.match(editor, /1\/3 時間割の反映/);
   assert.match(editor, /2\/3 年間単元の候補/);
   assert.match(editor, /3\/3 行事の確認/);
@@ -2250,13 +2263,13 @@ test("print check lists empty subjects and units, and long weeks with 8 periods 
     assert.equal(plan.collectPrintWarnings(longState).length, 0);
   }
   // 収まらない場合は行の境目で次ページへ流れるCSS（内容を切らない）
-  const css = read("styles.css");
+  const css = readBaseCss();
   assert.match(css, /\.print-sheet\s*\{[^}]*max-height:\s*none\s*!important/s);
   assert.match(css, /\.weekly-table tr\s*\{\s*break-inside:\s*avoid/s);
 });
 
 test("print layout does not carry the screen two-column grid into the page", () => {
-  const workspaceCss = read("workspace.css");
+  const workspaceCss = readWorkspaceCss();
   const printBlock = workspaceCss.slice(workspaceCss.indexOf("@media print"));
   assert.match(printBlock, /\.workspace\s*\{[^}]*display:\s*block/s,
     "横印刷でシートが左の列だけに寄らないよう、印刷では1列にする");
@@ -2387,7 +2400,7 @@ test("subject stamp fills lesson cells repeatedly and view mode separates input 
   const context = makeContext();
   vm.runInContext(read("js/state.js"), context, { filename: "js/state.js" });
   vm.runInContext(read("js/render.js"), context, { filename: "js/render.js" });
-  vm.runInContext(read("js/editor.js"), context, { filename: "js/editor.js" });
+  loadScripts(context, "js/editor/");
   context.CSS = { escape: (value) => value };
 
   const bar = {
@@ -2454,16 +2467,16 @@ test("subject stamp fills lesson cells repeatedly and view mode separates input 
   assert.match(html, /data-view-mode-button="print"/);
   assert.match(html, /id="subjectStampBar"/);
   assert.doesNotMatch(html, /Enterで次へ/, "入力画面の説明文は置かない");
-  const css = read("workspace.css");
+  const css = readWorkspaceCss();
   assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.plan-decoration/);
   assert.match(css, /@media screen and \(max-height: 850px\)/);
-  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.row-lesson \.plan-cell \{\s*height: 63px;/);
-  assert.match(css, /preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: 67px;/, "入力が始まった週はコマを緩める");
+  assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.row-lesson \.plan-cell \{\s*height: 59px;/);
+  assert.match(css, /preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: 64px;/, "入力が始まった週はコマを緩める");
   assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.inline-subject \{[^}]*border-radius: 999px;/, "教科は帯ではなくピル");
   assert.match(css, /body\[data-view-mode="input"\]:not\(\.share-view\) \.notice-footer \{[^}]*margin-top: 18px;[^}]*border-radius: 14px;/, "お知らせは表と離れた別枠");
   assert.match(css, /body\[data-view-mode="print"\]:not\(\.share-view\) \.print-lesson \{\s*display: flex !important;/);
   assert.match(css, /@media print \{\s*\.subject-stamp-bar/);
-  const editor = read("js/editor.js");
+  const editor = readScripts("js/editor/");
   assert.doesNotMatch(editor, /testHighlight/);
 });
 
@@ -2546,7 +2559,7 @@ test("week copy reuses any saved week by category, without notes or absence mark
 
   // 画面の配線
   const html = read("index.html");
-  const editor = read("js/editor.js");
+  const editor = readScripts("js/editor/");
   const render = read("js/render.js");
   assert.match(html, /id="copyWeekModal"/);
   assert.match(html, /id="copyWeekApply"/);
@@ -2853,10 +2866,10 @@ test("shared URL carries lesson contents and progress but not notes or unit prog
 
 test("help popovers, history buttons and print toggles are wired", () => {
   const index = read("index.html");
-  const editor = read("js/editor.js");
+  const editor = readScripts("js/editor/");
   const render = read("js/render.js");
   const app = read("js/app.js");
-  const styles = read("styles.css");
+  const styles = readBaseCss();
 
   assert.match(index, /id="undoButton"/);
   assert.match(index, /id="redoButton"/);
@@ -3016,10 +3029,41 @@ test("right-panel unit and content dropdowns link annual units, past units and f
   assert.match(panel.innerHTML, /id="sideUnitSelect"[^>]* disabled/);
   assert.match(panel.innerHTML, /id="sideContentSelect"[^>]* disabled/);
 
-  const editor = read("js/editor.js");
-  const styles = read("styles.css");
+  const editor = readScripts("js/editor/");
+  const styles = readBaseCss();
   assert.match(editor, /target\.id === "sideUnitSelect"/);
   assert.match(editor, /target\.id === "sideContentSelect"/);
   assert.match(editor, /syncSideDetailSelects\(\)/);
   assert.match(styles, /body\.share-view \.settings-panel/);
+});
+
+test("layout budget keeps period 6 inside 1366x768 in input mode", () => {
+  // 実ブラウザ実測は tests/layout-check.mjs（CIでも実行）。
+  // ここではCSSの高さ予算ブロックの値から検算し、実測とずれる変更を止める。
+  const css = read("css/workspace.css");
+  const budget = css.slice(css.lastIndexOf("高さ予算"));
+  const px = (pattern, label) => {
+    const match = budget.match(pattern);
+    assert.ok(match, label + " が高さ予算ブロックにありません");
+    return Number(match[1]);
+  };
+  // ヘッダーの操作群が2行に折り返すと約40px増えて予算を超える
+  assert.match(budget, /\.header-actions \{[^}]*grid-template-columns: auto auto auto auto;/);
+  assert.match(budget, /\.action-group-label \{\s*display: none;/);
+  const date = px(/\.date-head \{\s*height: (\d+)px;/, "日付行");
+  const event = px(/\.row-event \.plan-cell \{\s*height: (\d+)px;/, "行事行");
+  const small = px(/\.row-morning \.plan-cell,[\s\S]*?height: (\d+)px;/, "朝・中休み・昼の行");
+  const lesson = px(/\.row-lesson \.plan-cell \{\s*height: (\d+)px;/, "授業コマ（空週）");
+  const lessonFilled = px(/preview-panel:not\(:has\(\.empty-week-guide\)\) \.row-lesson \.plan-cell \{\s*height: (\d+)px;/, "授業コマ（入力済み週）");
+  // 行事・朝の行は中身（2行のラベル・入力欄）で実測32px・27pxまで伸びる
+  const rowsEmpty = date + 32 + 27 + lesson * 6 + small + small * 2;
+  const rowsFilled = date + 32 + 27 + lessonFilled * 6 + small + small * 2;
+  // 表の上端の実測値（2026-12-26、1366×768、空週235px・入力済み週196px）
+  assert.ok(235 + rowsEmpty <= 768, "空週で6校時下端が768pxを超えます: " + (235 + rowsEmpty));
+  assert.ok(196 + rowsFilled <= 768, "入力済み週で6校時下端が768pxを超えます: " + (196 + rowsFilled));
+  // 学習内容入りのコマの中身（教科＋単元＋学習内容）がコマ高さに収まること
+  const subject = px(/\.inline-subject \{\s*height: (\d+)px;/, "教科欄");
+  const unit = px(/\.inline-unit \{\s*height: (\d+)px;/, "単元欄");
+  const meta = px(/\.inline-lesson-meta \{\s*min-height: (\d+)px;/, "学習内容の行");
+  assert.ok(subject + unit + meta + 10 <= lessonFilled, "学習内容入りのコマの中身がはみ出します");
 });

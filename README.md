@@ -33,12 +33,13 @@
 ## ファイル構成
 
 index.html は表示の骨組みです。
-styles.css は画面表示と印刷用CSSです。
-workspace.css はパソコン・タブレット向けの作業画面レイアウトを担当します。
-js/data.js は教科・行・週案データの定義です。
+css/base.css は画面表示の土台（週案表・入力欄・設定画面）です。
+css/workspace.css はパソコン・タブレット向けの作業画面レイアウトと、1366×768で1〜6時間目が見える高さの調整を担当します。
+css/print.css は印刷だけに効くCSSです。画面用より後に読み込むため、印刷の指定が優先されます。
+js/data/ は教科・行・週案データの定義で、core（土台）、week-copy（週のコピー）、annual（年間予定と祝日）、hours（時数集計）、units（単元候補と学習内容）、ai-input（AI仮入力）、annual-units-import（年間単元の取り込み）、export（公開API）に分かれています。index.htmlの読み込み順で1つのスクリプトとしてつながります。
 js/state.js は自動保存と週の状態管理です。
 js/render.js は週案と集計表示を担当します。
-js/editor.js はセル編集と表示設定を担当します。
+js/editor/ はセル編集と表示設定で、core（編集の土台）、week-copy（前の週からコピー・一括入力）、annual（年間予定・行の設定）、settings（設定画面）、ai-input（AI仮入力・年間単元の取り込み）、events（イベント配線）、export（公開API）に分かれています。
 js/timetable.js は時間割登録（曜日×時限）を担当します。
 js/file.js はJSON書き出し・読み込みを担当します。
 js/share.js は共有URLの生成・読み込みを担当します。
@@ -77,6 +78,8 @@ js/app.js は起動と全体イベントを担当します。
 Node.js 20以降がある開発環境では、次のコマンドでデータ正規化・JSON読み込み検証・共有URLの保存保護を確認できます。
 
 `node --test tests/regression.test.cjs`
+
+1366×768の入力画面で1〜6時間目が見えることは、実ブラウザで測る `node tests/layout-check.mjs` でも確認します（Chrome/Chromiumが必要です。CIでも実行されます）。
 
 テスト用コードは開発時のみ使用し、公開サイトの動作には追加ライブラリやビルド工程は必要ありません。
 

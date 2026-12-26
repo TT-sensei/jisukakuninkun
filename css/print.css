@@ -1,0 +1,900 @@
+/* 印刷用CSS。@media print のルールだけをここに集めた。
+   画面表示（入力・印刷プレビュー・共有表示）には効かない。
+   優先指定が多いのは、画面用の指定や表示倍率（zoom）より
+   印刷の指定を確実に優先させるため。消すときは印刷PDFで確認すること。 */
+
+/* ===== 旧styles.cssから ===== */
+
+@media print {
+  #planPreview {
+    zoom: 1;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #fff;
+  }
+
+  .app-header,
+  .preview-top,
+  .settings-panel,
+  .summary-area,
+  .settings-modal,
+  .timetable-modal,
+  .share-modal {
+    display: none !important;
+  }
+
+  .workspace {
+    display: block;
+    width: 100%;
+    margin: 0;
+  }
+
+  .preview-panel {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .plan-preview-wrap {
+    overflow: visible;
+    border: 0;
+    max-height: none;
+  }
+
+  .print-sheet {
+    width: 100%;
+    padding: 4mm;
+  }
+
+  .plan-heading {
+    padding-bottom: 4mm;
+  }
+
+  .plan-heading h1 {
+    font-size: 23pt;
+  }
+
+  .weekly-table {
+    min-width: 0;
+  }
+
+  .weekly-table th,
+  .weekly-table td {
+    border-color: #333;
+  }
+
+  .row-lesson .plan-cell { height: 25mm; }
+  .row-items .plan-cell { height: 18mm; }
+  .row-event .plan-cell { min-height: 16mm; }
+  .row-morning .plan-cell,
+  .row-break .plan-cell,
+  .row-lunch1 .plan-cell,
+  .row-lunch2 .plan-cell { min-height: 11mm; }
+  .row-time .plan-cell { height: 11mm; }
+
+
+  .cell-plus,
+  .notice-plus,
+  .placeholder {
+    display: none;
+  }
+
+  .unit-name {
+    font-size: 10pt;
+  }
+
+  .lesson-note,
+  .text-value {
+    font-size: 8pt;
+  }
+
+  .time-value { font-size: 10pt; }
+
+  .notice-footer {
+    min-height: 36mm;
+    margin-top: 5mm;
+    padding: 5mm 6mm;
+    box-shadow: none;
+  }
+
+  .notice-board-head {
+    margin-bottom: 3mm;
+    padding-bottom: 2.5mm;
+  }
+
+  .notice-board-head h2 {
+    font-size: 14pt;
+  }
+
+  .notice-board-action {
+    display: none;
+  }
+
+  .notice-footer-body {
+    min-height: 22mm;
+    padding: 1mm 0;
+    font-size: 11pt;
+    line-height: 1.7;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 7mm;
+  }
+
+  html[data-orientation="landscape"] .print-sheet {
+    padding: 2mm;
+  }
+
+  html[data-orientation="landscape"] .weekly-table {
+    font-size: 9pt;
+  }
+
+  html[data-orientation="landscape"] .row-lesson .plan-cell {
+    height: 21mm;
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: 22pt;
+  }
+
+}
+
+@media print {
+  .annual-derived,
+  .inline-edit,
+  .inline-notice,
+  .notice-board-action {
+    display: none !important;
+  }
+
+  .print-lesson,
+  .print-text,
+  .print-time {
+    display: block !important;
+    visibility: visible !important;
+  }
+  .print-note {
+    display: block;
+    margin-top: 2px;
+    color: #555;
+    font-size: 8pt;
+  }
+  .notice-footer-body {
+    display: block;
+  }
+  .notice-footer {
+    cursor: default;
+  }
+  .print-subject {
+    display: inline-block;
+    min-height: 20px;
+    padding: 2px 7px;
+    border-left: 4px solid var(--subject-color, #777);
+    background: #fff;
+    font-size: 9pt;
+    font-weight: 800;
+  }
+  .print-unit {
+    margin-top: 4px;
+    font-size: 10pt;
+    font-weight: 700;
+  }
+  .print-text {
+    font-size: 8pt;
+    line-height: 1.45;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .print-time {
+    text-align: center;
+    font-size: 10pt;
+    font-weight: 800;
+  }
+}
+
+@media print {
+  .holiday-day {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background: repeating-linear-gradient(
+      -45deg,
+      #ffffff 0,
+      #ffffff 6px,
+      #e7e7e7 6px,
+      #e7e7e7 9px
+    ) !important;
+  }
+
+  .holiday-band {
+    height: var(--holiday-band-height, 360px);
+    background: rgb(246 246 246 / 92%);
+    border-color: #777;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .holiday-band::before {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgb(255 255 255 / 10%) 0,
+      rgb(255 255 255 / 10%) 6px,
+      rgb(205 205 205 / 23%) 6px,
+      rgb(205 205 205 / 23%) 9px
+    );
+  }
+
+  .holiday-band-label {
+    padding: 9px 5px;
+    border-color: #777;
+    background: rgb(255 255 255 / 94%);
+    font-size: 17pt;
+    box-shadow: none;
+  }
+
+  .holiday-manual-text {
+    font-size: 8pt;
+  }
+}
+
+@media print {
+  .print-sheet {
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 272mm;
+    padding: 2mm 3mm;
+    margin: 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .plan-heading {
+    padding: 1mm 3mm 2.5mm;
+  }
+
+  .plan-heading h1 {
+    font-size: 19pt;
+  }
+
+  .teacher-name,
+  .plan-kicker {
+    font-size: 8pt;
+  }
+
+  .date-head {
+    height: 9mm;
+  }
+
+  .date-number {
+    font-size: 14pt;
+  }
+
+  .date-week {
+    font-size: 9pt;
+  }
+
+  .row-lesson .plan-cell {
+    height: 20mm;
+  }
+
+  .row-event .plan-cell {
+    min-height: 9mm;
+  }
+
+  .row-morning .plan-cell,
+  .row-break .plan-cell,
+  .row-lunch1 .plan-cell,
+  .row-lunch2 .plan-cell {
+    min-height: 7mm;
+  }
+
+  .row-items .plan-cell {
+    height: 17mm;
+  }
+
+  .row-time .plan-cell {
+    height: 8mm;
+  }
+
+  .unit-name {
+    font-size: 8.5pt;
+  }
+
+  .notice-footer {
+    min-height: 30mm;
+    margin-top: 3mm;
+    padding: 3.5mm 4.5mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .notice-board-head {
+    margin-bottom: 2mm;
+    padding-bottom: 1.5mm;
+  }
+
+  .notice-board-head h2 {
+    font-size: 12pt;
+  }
+
+  .notice-footer-body {
+    min-height: 18mm;
+    padding: 0;
+    font-size: 9.5pt;
+    line-height: 1.45;
+  }
+
+  .print-lesson,
+  .print-text,
+  .print-time {
+    line-height: 1.25;
+  }
+
+  .weekly-table {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .holiday-band {
+    height: var(--holiday-band-height, 360px);
+  }
+}
+
+@media print {
+  body.share-view .preview-panel {
+    min-height: auto;
+  }
+}
+
+@media print {
+  .absence-cell {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background: repeating-linear-gradient(
+      -45deg,
+      #ffffff 0,
+      #ffffff 6px,
+      #e7e7e7 6px,
+      #e7e7e7 9px
+    ) !important;
+  }
+}
+
+@media print {
+  body.share-view .app-header {
+    display: none !important;
+  }
+
+  body.share-view .workspace {
+    width: 100%;
+    margin: 0;
+  }
+
+  body.share-view .preview-panel {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}
+
+/* Print reliability: allow long weekly plans to flow across A4 pages. */
+@media print {
+  .print-sheet {
+    box-sizing: border-box;
+    width: 100%;
+    max-height: none !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .table-wrap {
+    overflow: visible !important;
+  }
+
+  .weekly-table {
+    width: 100%;
+    min-width: 0;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .weekly-table thead {
+    display: table-header-group;
+  }
+
+  .weekly-table tfoot {
+    display: table-footer-group;
+  }
+
+  .weekly-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .inline-lesson {
+    display: none !important;
+  }
+
+  .notice-footer {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .notice-board-head {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .notice-footer-body {
+    orphans: 2;
+    widows: 2;
+  }
+
+  .holiday-band {
+    height: var(--holiday-band-height, 360px);
+  }
+}
+
+@media print {
+  .absence-label {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-sizing: border-box;
+    padding: calc(2mm * var(--print-scale, 1)) calc(3mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .plan-heading {
+    padding: calc(1mm * var(--print-scale, 1)) calc(2mm * var(--print-scale, 1)) calc(2.5mm * var(--print-scale, 1));
+  }
+
+  .plan-heading h1 {
+    font-size: calc(19pt * var(--print-scale, 1));
+  }
+
+  .plan-date-range {
+    font-size: calc(9pt * var(--print-scale, 1));
+  }
+
+  .plan-kicker,
+  .teacher-name {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+
+
+  .print-sheet .date-head {
+    height: calc(9mm * var(--print-scale, 1));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .date-number {
+    font-size: calc(14pt * var(--print-scale, 1));
+  }
+
+  .date-week {
+    font-size: calc(9.5pt * var(--print-scale, 1));
+  }
+
+  .print-sheet .corner-head,
+  .print-sheet .row-label {
+    width: calc(17mm * var(--print-scale, 1));
+    padding: calc(1mm * var(--print-scale, 1));
+    white-space: nowrap;
+  }
+
+  .print-sheet .row-label {
+    font-size: calc(9pt * var(--print-scale, 1));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet .row-text .plan-cell {
+    min-height: calc(7mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-event .plan-cell {
+    min-height: calc(9mm * var(--print-scale, 1));
+  }
+
+  .row-morning .plan-cell,
+  .row-break .plan-cell,
+  .row-lunch1 .plan-cell,
+  .row-lunch2 .plan-cell {
+    min-height: calc(7mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-lesson .plan-cell {
+    height: calc(20mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-items .plan-cell {
+    height: calc(15mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .row-time .plan-cell {
+    height: calc(8mm * var(--print-scale, 1));
+  }
+
+  .print-lesson {
+    padding: calc(1mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1));
+    text-align: center;
+  }
+
+  .print-subject {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border-left: 0;
+    background: transparent;
+  }
+
+
+  .print-unit {
+    margin-top: calc(1.2mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+    line-height: 1.3;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .print-text {
+    padding: calc(.8mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+
+  .print-time {
+    padding-top: calc(1.5mm * var(--print-scale, 1));
+    font-size: calc(10.5pt * var(--print-scale, 1));
+  }
+
+  .holiday-band {
+    min-height: 0;
+  }
+
+  .holiday-band-label {
+    font-size: calc(23pt * var(--print-scale, 1));
+  }
+
+  .holiday-display-stripe .holiday-band-label {
+    font-size: calc(16pt * var(--print-scale, 1));
+  }
+
+  .holiday-manual-text {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+
+  .print-sheet .notice-footer {
+    box-sizing: border-box;
+    min-height: calc(34mm * var(--print-scale, 1));
+    margin-top: calc(3mm * var(--print-scale, 1));
+    padding: calc(3.5mm * var(--print-scale, 1)) calc(4.5mm * var(--print-scale, 1));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .notice-board-head h2 {
+    font-size: calc(12pt * var(--print-scale, 1));
+  }
+
+  .notice-footer-body {
+    min-height: calc(20mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+    line-height: 1.5;
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: calc(17pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .date-head {
+    height: calc(8mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-text .plan-cell {
+    min-height: calc(5.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-event .plan-cell {
+    min-height: calc(7mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .row-morning .plan-cell,
+  html[data-orientation="landscape"] .row-break .plan-cell,
+  html[data-orientation="landscape"] .row-lunch1 .plan-cell,
+  html[data-orientation="landscape"] .row-lunch2 .plan-cell {
+    min-height: calc(5.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-lesson .plan-cell {
+    height: calc(13mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-items .plan-cell {
+    height: calc(11mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .row-time .plan-cell {
+    height: calc(6.5mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-sheet .notice-footer {
+    min-height: calc(26mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .notice-footer-body {
+    min-height: calc(14mm * var(--print-scale, 1));
+    font-size: calc(9pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .holiday-band-label {
+    font-size: calc(19pt * var(--print-scale, 1));
+  }
+}
+
+@media print {
+  /* 横向きは行高に合わせて文字と余白も詰める */
+  html[data-orientation="landscape"] .print-lesson {
+    padding: calc(.6mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+  }
+
+
+  html[data-orientation="landscape"] .print-unit {
+    margin-top: calc(.8mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-text {
+    padding: calc(.5mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+}
+
+@media print {
+  html,
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet {
+    box-sizing: border-box;
+    min-height: 281mm;
+    padding: calc(3mm * var(--print-scale, 1)) calc(4mm * var(--print-scale, 1));
+    border-radius: 5mm;
+    background: var(--sheet-bg);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  html[data-print-margin="narrow"] .print-sheet {
+    min-height: 287mm;
+  }
+
+  html[data-orientation="landscape"] .print-sheet {
+    min-height: 194mm;
+  }
+
+  html[data-orientation="landscape"][data-print-margin="narrow"] .print-sheet {
+    min-height: 200mm;
+  }
+
+  .print-sheet .plan-heading {
+    grid-template-columns: calc(19mm * var(--print-scale, 1)) minmax(0, 1fr) calc(19mm * var(--print-scale, 1));
+    padding: 0 calc(1mm * var(--print-scale, 1)) calc(2.5mm * var(--print-scale, 1));
+  }
+
+  .plan-decoration svg {
+    width: calc(16mm * var(--print-scale, 1));
+  }
+
+  .plan-decoration-right svg {
+    width: calc(12mm * var(--print-scale, 1));
+  }
+
+  .plan-heading h1 {
+    font-size: calc(21pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: calc(19pt * var(--print-scale, 1));
+  }
+
+  .print-sheet .table-wrap {
+    overflow: hidden;
+    border-radius: calc(3.5mm * var(--print-scale, 1));
+  }
+
+  .print-sheet .weekly-table th,
+  .print-sheet .weekly-table td {
+    border-color: var(--sheet-border);
+  }
+
+  .print-sheet .corner-head,
+  .print-sheet .date-head,
+  .print-sheet .row-label,
+  .print-sheet .plan-cell,
+  .print-sheet .notice-footer {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+@media print {
+  html[data-orientation="landscape"] .plan-decoration svg {
+    width: calc(13mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .plan-decoration-right svg {
+    width: calc(10mm * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .plan-heading h1 {
+    font-size: calc(18pt * var(--print-scale, 1));
+  }
+}
+
+@media print {
+  .print-lesson {
+    padding: 0;
+  }
+
+  .print-subject {
+    padding: calc(.7mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+  }
+
+  .print-unit {
+    margin-top: 0;
+    padding: calc(1mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1));
+    font-size: calc(9.5pt * var(--print-scale, 1));
+    line-height: 1.3;
+  }
+
+  html[data-orientation="landscape"] .print-lesson {
+    padding: 0;
+  }
+
+  html[data-orientation="landscape"] .print-subject {
+    padding: calc(.5mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-unit {
+    margin-top: 0;
+    padding: calc(.7mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8.5pt * var(--print-scale, 1));
+  }
+}
+
+/* 印刷・共有表示では帯＋白地の縦並びで出す */
+@media print {
+  .print-lesson {
+    display: flex !important;
+  }
+}
+
+@media print {
+  .absence-reason,
+  .transfer-badge {
+    display: none !important;
+  }
+  .print-transfer {
+    font-size: calc(8pt * var(--print-scale, 1));
+  }
+  .day-type-badge {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+@media print {
+  .inline-lesson-meta {
+    display: none !important;
+  }
+
+  .print-progress {
+    padding: calc(.4mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1)) 0;
+    font-size: calc(7.5pt * var(--print-scale, 1));
+    line-height: 1.25;
+  }
+
+  .print-content {
+    padding: calc(.4mm * var(--print-scale, 1)) calc(1.2mm * var(--print-scale, 1)) calc(1mm * var(--print-scale, 1));
+    font-size: calc(8pt * var(--print-scale, 1));
+    line-height: 1.3;
+  }
+
+  html[data-orientation="landscape"] .print-progress {
+    font-size: calc(7pt * var(--print-scale, 1));
+  }
+
+  html[data-orientation="landscape"] .print-content {
+    font-size: calc(7.5pt * var(--print-scale, 1));
+  }
+}
+
+@media print {
+  .help-button,
+  .help-popover {
+    display: none !important;
+  }
+}
+
+/* ===== 旧workspace.cssから ===== */
+
+@media print {
+  .workspace-topline,
+  .header-actions,
+  .dashboard-tabs {
+    display: none !important;
+  }
+
+  .app-header {
+    position: static;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .workspace {
+    /* 画面用の2列グリッドを印刷に持ち込まない（横印刷でシートが左に寄るのを防ぐ） */
+    display: block;
+    width: 100%;
+    margin: 0;
+  }
+
+  .settings-panel {
+    display: none !important;
+  }
+
+  /* Sticky row labels are for on-screen navigation only, never for print layout. */
+  .corner-head,
+  .row-label {
+    position: static !important;
+    box-shadow: none !important;
+  }
+
+  .preview-panel {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}
+
+/* 印刷: 案内類は出さない。2枚目へ流れる場合は行の境目で分ける */
+@media print {
+  .setup-guide,
+  .empty-week-guide,
+  .settings-group-tabs {
+    display: none !important;
+  }
+  .print-sheet h1,
+  .print-sheet .plan-heading {
+    break-after: avoid;
+  }
+  .weekly-table thead {
+    display: table-header-group;
+  }
+  .weekly-table tr {
+    break-inside: avoid;
+  }
+  .notice-box {
+    break-inside: auto;
+  }
+  .notice-box h3 {
+    break-after: avoid;
+  }
+}
+
+@media print {
+  .subject-stamp-bar,
+  .view-mode-toggle {
+    display: none !important;
+  }
+}
+
